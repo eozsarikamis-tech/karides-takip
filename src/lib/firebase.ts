@@ -52,10 +52,12 @@ for (const scope of WORKSPACE_SCOPES) {
 
 // In-memory OAuth access token cache (never persisted to localStorage/sessionStorage)
 let cachedDriveAccessToken: string | null = null;
+let cachedDriveTokenObtainedAt = 0;
 const tokenListeners = new Set<(token: string | null) => void>();
 
 function setCachedDriveAccessToken(token: string | null) {
   cachedDriveAccessToken = token;
+  cachedDriveTokenObtainedAt = token ? Date.now() : 0;
   for (const listener of tokenListeners) {
     listener(token);
   }
@@ -75,8 +77,20 @@ export function getDriveAccessToken(): string | null {
   return cachedDriveAccessToken;
 }
 
+export function getDriveTokenAgeMs(): number {
+  if (!cachedDriveAccessToken || cachedDriveTokenObtainedAt === 0) return Infinity;
+  return Date.now() - cachedDriveTokenObtainedAt;
+}
+
 export function clearDriveAccessToken(): void {
   setCachedDriveAccessToken(null);
+}
+
+export function isPopupBlockedError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = 'code' in err ? String((err as { code?: unknown }).code ?? '') : '';
+  const msg = 'message' in err ? String((err as { message?: unknown }).message ?? '') : '';
+  return code === 'auth/popup-blocked' || msg.includes('popup-blocked');
 }
 
 // Clear cached Drive access token automatically on sign-out or for non-Drive accounts

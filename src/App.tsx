@@ -4,9 +4,11 @@ import { limit, onSnapshot, query } from 'firebase/firestore';
 import {
   auth,
   connectGoogleDriveAccount,
+  getDriveTokenAgeMs,
   handleFirestoreError,
   isDriveAuthorizedEmail,
   isEmailAuthorized,
+  isPopupBlockedError,
   OperationType,
   signOutHatchery,
   subscribeDriveAccessToken,
@@ -135,11 +137,13 @@ export default function App() {
 
   const [driveAutoConnecting, setDriveAutoConnecting] = useState(false);
   const [driveAutoConnectBlocked, setDriveAutoConnectBlocked] = useState(false);
+  const [driveNeedsGestureReconnect, setDriveNeedsGestureReconnect] = useState(false);
   const [driveConnectBannerDismissed, setDriveConnectBannerDismissed] = useState(false);
   const [autoSyncDismissedForSession, setAutoSyncDismissedForSession] = useState(false);
   const [autoSyncRunning, setAutoSyncRunning] = useState(false);
 
   const autoConnectAttemptedRef = useRef(false);
+  const gestureReconnectAttemptedRef = useRef(false);
   const autoSyncInFlightRef = useRef(false);
   const lastAutoSyncFailedHashRef = useRef<string | null>(null);
 
@@ -162,9 +166,11 @@ export default function App() {
         setExcelModalOpen(false);
         setDismissedSyncHash(null);
         setDriveAutoConnectBlocked(false);
+        setDriveNeedsGestureReconnect(false);
         setDriveConnectBannerDismissed(false);
         setAutoSyncDismissedForSession(false);
         autoConnectAttemptedRef.current = false;
+        gestureReconnectAttemptedRef.current = false;
         lastAutoSyncFailedHashRef.current = null;
         void signOutHatchery();
         return;
@@ -179,6 +185,7 @@ export default function App() {
         } else {
           setDriveModalOpen(false);
           setDriveAutoConnectBlocked(false);
+          setDriveNeedsGestureReconnect(false);
           setDriveSyncPrefs({
             lastSyncedHash: null,
             lastSyncedAt: null,
@@ -197,9 +204,11 @@ export default function App() {
         setExcelModalOpen(false);
         setDismissedSyncHash(null);
         setDriveAutoConnectBlocked(false);
+        setDriveNeedsGestureReconnect(false);
         setDriveConnectBannerDismissed(false);
         setAutoSyncDismissedForSession(false);
         autoConnectAttemptedRef.current = false;
+        gestureReconnectAttemptedRef.current = false;
         lastAutoSyncFailedHashRef.current = null;
       }
     });
@@ -304,6 +313,54 @@ export default function App() {
         .then((res) => {
           if (res.accessToken) {
             setDriveAutoConnectBlocked(false);
+            setDriveNeedsGestureReconnect(false);
+          } else {
+            setDriveAutoConnectBlocked(true);
+          }
+        })
+        .catch((err) => {
+          setDriveAutoConnectBlocked(true);
+          if (isPopupBlockedError(err)) {
+            setDriveNeedsGestureReconnect(true);
+          }
+        })
+        .finally(() => {
+          setDriveAutoConnecting(false);
+        });
+    }, 50);
+
+    return () => window.clearTimeout(timer);
+  }, [authReady, user, canUseGoogleDrive, driveSyncPrefs.autoSyncEnabled, driveToken]);
+
+  // If browser blocked the background launch popup, silently reconnect on the very first user tap
+  useEffect(() => {
+    if (
+      !canUseGoogleDrive ||
+      !user ||
+      driveToken ||
+      !driveSyncPrefs.autoSyncEnabled ||
+      !driveSyncPrefs.autoSyncConfirmed ||
+      !driveNeedsGestureReconnect ||
+      gestureReconnectAttemptedRef.current
+    ) {
+      return;
+    }
+
+    const handleFirstUserTap = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      if (target?.closest('[data-drive-dismiss="true"], [data-drive-connect="true"]')) {
+        return;
+      }
+      if (gestureReconnectAttemptedRef.current) return;
+      gestureReconnectAttemptedRef.current = true;
+      setDriveNeedsGestureReconnect(false);
+      setDriveAutoConnecting(true);
+
+      // Call synchronously inside click handler so browser recognizes user gesture
+      void connectGoogleDriveAccount({ autoAttempt: true })
+        .then((res) => {
+          if (res.accessToken) {
+            setDriveAutoConnectBlocked(false);
           } else {
             setDriveAutoConnectBlocked(true);
           }
@@ -314,15 +371,68 @@ export default function App() {
         .finally(() => {
           setDriveAutoConnecting(false);
         });
-    }, 50);
+    };
 
-    return () => window.clearTimeout(timer);
-  }, [authReady, user, canUseGoogleDrive, driveSyncPrefs.autoSyncEnabled, driveToken]);
+    window.addEventListener('click', handleFirstUserTap, { capture: true });
+    return () => window.removeEventListener('click', handleFirstUserTap, { capture: true });
+  }, [
+    canUseGoogleDrive,
+    user,
+    driveToken,
+    driveSyncPrefs.autoSyncEnabled,
+    driveSyncPrefs.autoSyncConfirmed,
+    driveNeedsGestureReconnect,
+  ]);
+
+  // Proactively refresh Drive access token when returning to the app after >48 minutes
+  useEffect(() => {
+    if (
+      !canUseGoogleDrive ||
+      !user ||
+      !driveSyncPrefs.autoSyncEnabled ||
+      !driveSyncPrefs.autoSyncConfirmed
+    ) {
+      return;
+    }
+
+    const TOKEN_REFRESH_THRESHOLD_MS = 48 * 60 * 1000;
+    const handleVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') return;
+      if (driveToken && getDriveTokenAgeMs() < TOKEN_REFRESH_THRESHOLD_MS) return;
+
+      void connectGoogleDriveAccount({ autoAttempt: true })
+        .then((res) => {
+          if (res.accessToken) {
+            setDriveAutoConnectBlocked(false);
+            setDriveNeedsGestureReconnect(false);
+          }
+        })
+        .catch((err) => {
+          if (!driveToken) {
+            setDriveAutoConnectBlocked(true);
+            if (isPopupBlockedError(err)) {
+              gestureReconnectAttemptedRef.current = false;
+              setDriveNeedsGestureReconnect(true);
+            }
+          }
+        });
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
+  }, [
+    canUseGoogleDrive,
+    user,
+    driveToken,
+    driveSyncPrefs.autoSyncEnabled,
+    driveSyncPrefs.autoSyncConfirmed,
+  ]);
 
   // Clear reconnect prompt once Drive token becomes active
   useEffect(() => {
     if (driveToken) {
       setDriveAutoConnectBlocked(false);
+      setDriveNeedsGestureReconnect(false);
       setDriveConnectBannerDismissed(false);
     }
   }, [driveToken]);
@@ -830,6 +940,7 @@ export default function App() {
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
                 <button
                   type="button"
+                  data-drive-dismiss="true"
                   onClick={() => setDriveConnectBannerDismissed(true)}
                   className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
                 >
@@ -837,6 +948,7 @@ export default function App() {
                 </button>
                 <button
                   type="button"
+                  data-drive-connect="true"
                   onClick={() => void handleConnectDriveDirectly()}
                   disabled={driveAutoConnecting}
                   className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"

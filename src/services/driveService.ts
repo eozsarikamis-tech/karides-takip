@@ -98,7 +98,9 @@ export function loadDriveSyncPrefs(uid: string): DriveSyncPrefs {
       autoSyncEnabled:
         typeof parsed.autoSyncEnabled === 'boolean' ? parsed.autoSyncEnabled : true,
       autoSyncConfirmed:
-        typeof parsed.autoSyncConfirmed === 'boolean' ? parsed.autoSyncConfirmed : false,
+        typeof parsed.autoSyncConfirmed === 'boolean'
+          ? parsed.autoSyncConfirmed
+          : Boolean(parsed.lastSyncedAt),
     };
   } catch {
     return {
