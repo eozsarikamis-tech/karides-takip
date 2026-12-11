@@ -456,8 +456,8 @@ export function DriveSyncModal({
                         Otomatik Google Drive senkronizasyonu
                       </div>
                       <div className="text-[11px] text-slate-500">
-                        Uygulama açılışında Drive&apos;a otomatik bağlanır ve oturum onayından sonra
-                        her işlemde dosyaları otomatik güncel tutar.
+                        Bir kez onaylandıktan sonra her girişte Drive&apos;a otomatik bağlanır ve
+                        tekrar onay beklemeden dosyaları güncel tutar.
                       </div>
                     </div>
                     <input

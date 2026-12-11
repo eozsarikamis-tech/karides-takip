@@ -129,13 +129,13 @@ export default function App() {
     lastSyncedAt: null,
     autoPromptEnabled: true,
     autoSyncEnabled: true,
+    autoSyncConfirmed: false,
   });
   const [dismissedSyncHash, setDismissedSyncHash] = useState<string | null>(null);
 
   const [driveAutoConnecting, setDriveAutoConnecting] = useState(false);
   const [driveAutoConnectBlocked, setDriveAutoConnectBlocked] = useState(false);
   const [driveConnectBannerDismissed, setDriveConnectBannerDismissed] = useState(false);
-  const [autoSyncApprovedForSession, setAutoSyncApprovedForSession] = useState(false);
   const [autoSyncDismissedForSession, setAutoSyncDismissedForSession] = useState(false);
   const [autoSyncRunning, setAutoSyncRunning] = useState(false);
 
@@ -163,7 +163,6 @@ export default function App() {
         setDismissedSyncHash(null);
         setDriveAutoConnectBlocked(false);
         setDriveConnectBannerDismissed(false);
-        setAutoSyncApprovedForSession(false);
         setAutoSyncDismissedForSession(false);
         autoConnectAttemptedRef.current = false;
         lastAutoSyncFailedHashRef.current = null;
@@ -180,12 +179,12 @@ export default function App() {
         } else {
           setDriveModalOpen(false);
           setDriveAutoConnectBlocked(false);
-          setAutoSyncApprovedForSession(false);
           setDriveSyncPrefs({
             lastSyncedHash: null,
             lastSyncedAt: null,
             autoPromptEnabled: false,
             autoSyncEnabled: false,
+            autoSyncConfirmed: false,
           });
         }
       } else {
@@ -199,7 +198,6 @@ export default function App() {
         setDismissedSyncHash(null);
         setDriveAutoConnectBlocked(false);
         setDriveConnectBannerDismissed(false);
-        setAutoSyncApprovedForSession(false);
         setAutoSyncDismissedForSession(false);
         autoConnectAttemptedRef.current = false;
         lastAutoSyncFailedHashRef.current = null;
@@ -285,7 +283,7 @@ export default function App() {
     hasAnyRecords &&
     driveSyncPrefs.lastSyncedHash !== currentDataHash;
 
-  // Automatically attempt Google Drive connection on app launch for Drive-authorized user
+  // Automatically connect to Google Drive on app entry for Drive-authorized user
   useEffect(() => {
     if (
       !authReady ||
@@ -316,7 +314,7 @@ export default function App() {
         .finally(() => {
           setDriveAutoConnecting(false);
         });
-    }, 250);
+    }, 50);
 
     return () => window.clearTimeout(timer);
   }, [authReady, user, canUseGoogleDrive, driveSyncPrefs.autoSyncEnabled, driveToken]);
@@ -337,20 +335,18 @@ export default function App() {
           ...prev,
           lastSyncedHash: syncedHash,
           lastSyncedAt: syncedAtIso,
+          autoSyncConfirmed: prev.autoSyncEnabled ? true : prev.autoSyncConfirmed,
         };
         saveDriveSyncPrefs(user.uid, nextPrefs);
         return nextPrefs;
       });
       setDismissedSyncHash(null);
       lastAutoSyncFailedHashRef.current = null;
-      if (driveSyncPrefs.autoSyncEnabled) {
-        setAutoSyncApprovedForSession(true);
-      }
     },
-    [user, currentDataHash, driveSyncPrefs.autoSyncEnabled]
+    [user, currentDataHash]
   );
 
-  // Automatic debounced Drive synchronization after explicit session confirmation
+  // Automatic debounced Drive synchronization after one-time confirmation (no repeated prompts on future logins)
   useEffect(() => {
     if (
       !canUseGoogleDrive ||
@@ -359,7 +355,7 @@ export default function App() {
       dataLoading ||
       !hasAnyRecords ||
       !driveSyncPrefs.autoSyncEnabled ||
-      !autoSyncApprovedForSession ||
+      !driveSyncPrefs.autoSyncConfirmed ||
       !hasPendingDriveChanges ||
       autoSyncInFlightRef.current ||
       lastAutoSyncFailedHashRef.current === currentDataHash
@@ -368,7 +364,7 @@ export default function App() {
     }
 
     const targetHash = currentDataHash;
-    const delayMs = driveSyncPrefs.lastSyncedAt ? 1600 : 300;
+    const delayMs = driveSyncPrefs.lastSyncedAt ? 1400 : 250;
     const timer = window.setTimeout(() => {
       if (autoSyncInFlightRef.current) return;
       autoSyncInFlightRef.current = true;
@@ -386,7 +382,6 @@ export default function App() {
         })
         .catch((err) => {
           if (err instanceof DriveAuthError) {
-            setAutoSyncApprovedForSession(false);
             setDriveAutoConnectBlocked(true);
             setDriveConnectBannerDismissed(false);
           } else {
@@ -407,8 +402,8 @@ export default function App() {
     dataLoading,
     hasAnyRecords,
     driveSyncPrefs.autoSyncEnabled,
+    driveSyncPrefs.autoSyncConfirmed,
     driveSyncPrefs.lastSyncedAt,
-    autoSyncApprovedForSession,
     hasPendingDriveChanges,
     currentDataHash,
     hatcheryName,
@@ -418,6 +413,7 @@ export default function App() {
     handleDriveSyncSuccess,
   ]);
 
+  // One-time confirmation dialog — never shown again once approved once
   const showAutoSyncConfirmDialog =
     canUseGoogleDrive &&
     Boolean(user) &&
@@ -425,7 +421,7 @@ export default function App() {
     !dataLoading &&
     hasAnyRecords &&
     driveSyncPrefs.autoSyncEnabled &&
-    !autoSyncApprovedForSession &&
+    !driveSyncPrefs.autoSyncConfirmed &&
     !autoSyncDismissedForSession &&
     !driveModalOpen;
 
@@ -441,7 +437,7 @@ export default function App() {
     canUseGoogleDrive &&
     Boolean(user) &&
     driveSyncPrefs.autoPromptEnabled &&
-    !autoSyncApprovedForSession &&
+    !(driveSyncPrefs.autoSyncEnabled && driveSyncPrefs.autoSyncConfirmed) &&
     !showAutoSyncConfirmDialog &&
     !showDriveReconnectBanner &&
     hasPendingDriveChanges &&
@@ -487,6 +483,19 @@ export default function App() {
     saveDriveSyncPrefs(user.uid, nextPrefs);
   };
 
+  const handleConfirmAutoSyncForever = () => {
+    if (!user) return;
+    const nextPrefs: DriveSyncPrefs = {
+      ...driveSyncPrefs,
+      autoSyncEnabled: true,
+      autoSyncConfirmed: true,
+    };
+    setDriveSyncPrefs(nextPrefs);
+    saveDriveSyncPrefs(user.uid, nextPrefs);
+    setAutoSyncDismissedForSession(false);
+    lastAutoSyncFailedHashRef.current = null;
+  };
+
   const handleToggleDriveAutoSync = (enabled: boolean) => {
     if (!user) return;
     const nextPrefs: DriveSyncPrefs = {
@@ -498,8 +507,6 @@ export default function App() {
     if (enabled) {
       setAutoSyncDismissedForSession(false);
       lastAutoSyncFailedHashRef.current = null;
-    } else {
-      setAutoSyncApprovedForSession(false);
     }
   };
 
@@ -816,8 +823,8 @@ export default function App() {
               <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                 <HardDrive className="w-4 h-4 text-teal-700 mt-0.5 sm:mt-0 shrink-0" />
                 <p className="text-xs text-slate-700 leading-relaxed">
-                  Otomatik Google Drive senkronizasyonunu başlatmak için tek dokunuşla Drive
-                  oturumunu açın.
+                  Tarayıcı otomatik Google Drive penceresini engelledi — devam etmek için tek
+                  dokunuşla bağlanın, sonraki işlemleriniz otomatik eşitlenir.
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
@@ -993,7 +1000,7 @@ export default function App() {
           hasPendingChanges={hasPendingDriveChanges}
           syncPrefs={driveSyncPrefs}
           autoSyncRunning={autoSyncRunning}
-          autoSyncApproved={autoSyncApprovedForSession}
+          autoSyncApproved={driveSyncPrefs.autoSyncConfirmed}
           initialConfirmSync={driveModalInitialConfirm}
           onSyncSuccess={(syncedAtIso) => handleDriveSyncSuccess(syncedAtIso)}
           onToggleAutoPrompt={handleToggleDriveAutoPrompt}
@@ -1012,13 +1019,13 @@ export default function App() {
               </div>
               <div className="space-y-1 min-w-0">
                 <h3 className="font-display text-base font-semibold text-slate-900">
-                  Otomatik Google Drive senkronizasyonu başlatılsın mı?
+                  Otomatik Google Drive senkronizasyonu etkinleştirilsin mi?
                 </h3>
                 <p className="text-xs text-slate-600 leading-relaxed">
-                  Google Drive hesabınız bağlandı. Onayladığınızda{' '}
+                  Bu onayı yalnızca bir kez vermeniz yeterlidir. Onayladığınızda{' '}
                   <span className="font-semibold text-slate-900">{DRIVE_FOLDER_NAME}</span>{' '}
-                  klasöründeki aşağıdaki 2 dosya güncellenecek ve bu oturum boyunca yapacağınız
-                  değişikliklerde otomatik olarak güncel tutulacaktır:
+                  klasöründeki aşağıdaki 2 dosya güncellenecek ve sonraki tüm girişlerinizde tekrar
+                  onay beklemeden otomatik bağlanıp senkronize edilecektir:
                 </p>
               </div>
             </div>
@@ -1047,13 +1054,10 @@ export default function App() {
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setAutoSyncApprovedForSession(true);
-                  setAutoSyncDismissedForSession(false);
-                }}
+                onClick={handleConfirmAutoSyncForever}
                 className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors"
               >
-                Onayla ve Başlat
+                Onayla ve Otomatikleştir
               </button>
             </div>
           </div>

@@ -138,10 +138,10 @@ export async function connectGoogleDriveAccount(options?: {
   provider.setCustomParameters(
     options?.autoAttempt
       ? {
+          prompt: 'none',
           login_hint: DRIVE_OWNER_EMAIL,
         }
       : {
-          prompt: 'select_account',
           login_hint: DRIVE_OWNER_EMAIL,
         }
   );
