@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#0d6565"/>
+  <path d="M256 98c-87.3 0-158 70.7-158 158s70.7 158 158 158 158-70.7 158-158c0-32-9.5-61.8-25.8-86.7-7.7-11.8-9.2-26.9-4.1-40.1l4.8-12.5-12.6 4.5c-13.6 4.9-28.7 3.1-40.8-4.7A157 157 0 0 0 256 98z" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Stylized Crystal Red shrimp bands -->
+  <path d="M250 182c-54 8-92 52-92 104 0 46 31 85 75 96l15-26c-30-8-52-36-52-69 0-37 28-68 65-74l-11-31z" fill="#dc2626"/>
+  <path d="M214 195c-24 16-42 40-50 68l38 14c7-22 21-40 40-52l-28-30z" fill="#ffffff"/>
+  <path d="M161 286c1 24 10 47 25 64l28-23c-10-12-16-26-17-42l-36 1z" fill="#ffffff"/>
+  <!-- Head & eye -->
+  <path d="M250 182l64-10-18 22 24 12-62 18-8-42z" fill="#ffffff"/>
+  <circle cx="282" cy="192" r="7" fill="#0d6565"/>
+  <!-- Antennae -->
+  <path d="M306 184c28-10 38-36 22-56M302 200c30-2 46-24 38-48" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
+  <!-- Tail fan -->
+  <path d="M244 358l48-28-12 24 22 10-54 14-4-20z" fill="#dc2626"/>
+  <path d="M248 370l54-12-16 20-38-8z" fill="#ffffff"/>
+</svg>

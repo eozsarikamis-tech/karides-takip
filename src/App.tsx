@@ -38,6 +38,8 @@ import { FinanceView } from './components/FinanceView';
 import { TradeModal, type TradeModalMode } from './components/TradeModal';
 import { DriveSyncModal } from './components/DriveSyncModal';
 import { ExcelImportModal } from './components/ExcelImportModal';
+import { PWAInstallButton } from './components/PWAInstallButton';
+import { OfflineBanner } from './components/OfflineBanner';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -303,7 +305,12 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 flex">
       {/* Desktop Sidebar (240px) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
-        <div className="h-14 px-5 flex items-center border-b border-slate-200">
+        <div className="h-14 px-5 flex items-center gap-2.5 border-b border-slate-200">
+          <img
+            src="/pwa-192x192.png"
+            alt="KaridesHane"
+            className="w-6 h-6 rounded-md shrink-0"
+          />
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
             KaridesHane
           </span>
@@ -360,6 +367,7 @@ export default function App() {
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
             <span className="truncate">Excel Şablon &amp; Yükle</span>
           </button>
+          <PWAInstallButton variant="sidebar" />
           <div className="min-w-0 pt-1">
             <div className="text-xs font-semibold text-slate-900 truncate">
               {profile?.hatcheryName || user.displayName || 'Üretimhanem'}
@@ -386,7 +394,14 @@ export default function App() {
           />
           <div className="relative w-72 max-w-[82vw] bg-white h-full flex flex-col border-r border-slate-200 z-10 pb-safe">
             <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
-              <span className="font-display text-lg font-bold text-slate-900">KaridesHane</span>
+              <div className="flex items-center gap-2.5">
+                <img
+                  src="/pwa-192x192.png"
+                  alt="KaridesHane"
+                  className="w-6 h-6 rounded-md shrink-0"
+                />
+                <span className="font-display text-lg font-bold text-slate-900">KaridesHane</span>
+              </div>
               <button
                 type="button"
                 onClick={() => setMobileMenuOpen(false)}
@@ -444,6 +459,7 @@ export default function App() {
                 <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
                 <span>Excel Şablon &amp; Yükle</span>
               </button>
+              <PWAInstallButton variant="drawer" />
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-900 truncate">
                   {profile?.hatcheryName || user.displayName || 'Üretimhanem'}
@@ -537,6 +553,7 @@ export default function App() {
 
         {/* Viewport Content (Extra bottom padding on mobile for fixed thumb tab bar) */}
         <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1360px] w-full mx-auto">
+          <PWAInstallButton variant="banner" />
           {showDriveUpdatePrompt && (
             <div className="mb-4 bg-white border border-teal-200 rounded-xl px-3.5 py-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-start sm:items-center gap-2.5 min-w-0">
@@ -704,6 +721,8 @@ export default function App() {
           onClose={() => setExcelModalOpen(false)}
         />
       )}
+
+      <OfflineBanner />
     </div>
   );
 }

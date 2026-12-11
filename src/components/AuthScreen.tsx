@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { signInWithGoogleWorkspace } from '../lib/firebase';
+import { PWAInstallButton } from './PWAInstallButton';
 
 const HERO_IMG = '/src/assets/images/shrimp_caridina_hero_1795797004103.jpg';
 const ACCENT_IMG = '/src/assets/images/shrimp_neocaridina_macro_1795797007004.jpg';
@@ -59,7 +60,12 @@ export function AuthScreen() {
     <div className="min-h-screen bg-slate-50 grid lg:grid-cols-12 items-stretch">
       {/* Left: Crisp Sign-In & Value Proposition */}
       <div className="lg:col-span-5 flex flex-col justify-between bg-white border-r border-slate-200 px-5 py-7 sm:px-12 sm:py-10">
-        <div>
+        <div className="flex items-center gap-2.5">
+          <img
+            src="/pwa-192x192.png"
+            alt="KaridesHane"
+            className="w-7 h-7 rounded-lg shrink-0"
+          />
           <span className="font-display text-xl font-bold tracking-tight text-slate-900">
             KaridesHane
           </span>
@@ -104,6 +110,7 @@ export function AuthScreen() {
               <GoogleLogoSvg className="w-5 h-5 shrink-0" />
               <span>{loading ? 'Oturum açılıyor...' : 'Google ile Giriş Yap'}</span>
             </button>
+            <PWAInstallButton variant="auth" />
             {error && <p className="text-xs text-rose-700">{error}</p>}
             <p className="text-xs text-slate-500">
               Tüm koloni ve finans kayıtlarınız hesabınıza özel saklanır; izninizle Google Drive&apos;da da güncel tutulabilir.
