@@ -1,0 +1,342 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core primitives
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidDateStr(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isOwnerUid(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+        'userId', 'hatcheryName', 'monthlyOverhead', 'targetTankCount', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'hatcheryName', 'monthlyOverhead', 'targetTankCount', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && data.userId == request.auth.uid
+      && data.hatcheryName is string && data.hatcheryName.size() >= 1 && data.hatcheryName.size() <= 80
+      && data.monthlyOverhead is number && data.monthlyOverhead >= 0 && data.monthlyOverhead <= 1000000
+      && data.targetTankCount is number && data.targetTankCount >= 1 && data.targetTankCount <= 500
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidColony(data) {
+      return data.keys().hasAll([
+        'userId', 'name', 'genus',
+        'initialCount', 'currentCount',
+        'avgBuyPrice', 'targetSellPrice',
+        'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'tankCode', 'name', 'genus', 'grade', 'status',
+        'initialCount', 'currentCount', 'berriedCount',
+        'avgBuyPrice', 'targetSellPrice',
+        'ph', 'tds', 'gh', 'kh', 'tempC', 'volumeLiters',
+        'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && data.userId == request.auth.uid
+      && (!('tankCode' in data) || (data.tankCode is string && data.tankCode.size() <= 24))
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+      && data.genus is string && data.genus.size() >= 1 && data.genus.size() <= 40
+      && (!('grade' in data) || (data.grade is string && data.grade.size() <= 40))
+      && (!('status' in data) || (data.status is string && data.status.size() <= 20 && data.status in ['active', 'breeding', 'quarantine', 'archived']))
+      && data.initialCount is number && data.initialCount >= 0 && data.initialCount <= 100000
+      && data.currentCount is number && data.currentCount >= 0 && data.currentCount <= 100000
+      && (!('berriedCount' in data) || (data.berriedCount is number && data.berriedCount >= 0 && data.berriedCount <= 10000))
+      && data.avgBuyPrice is number && data.avgBuyPrice >= 0 && data.avgBuyPrice <= 100000
+      && data.targetSellPrice is number && data.targetSellPrice >= 0 && data.targetSellPrice <= 100000
+      && (!('ph' in data) || (data.ph is number && data.ph >= 4 && data.ph <= 9.5))
+      && (!('tds' in data) || (data.tds is number && data.tds >= 0 && data.tds <= 2000))
+      && (!('gh' in data) || (data.gh is number && data.gh >= 0 && data.gh <= 30))
+      && (!('kh' in data) || (data.kh is number && data.kh >= 0 && data.kh <= 20))
+      && (!('tempC' in data) || (data.tempC is number && data.tempC >= 10 && data.tempC <= 35))
+      && (!('volumeLiters' in data) || (data.volumeLiters is number && data.volumeLiters >= 1 && data.volumeLiters <= 5000))
+      && data.notes is string && data.notes.size() <= 400
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidBreedingLog(data) {
+      return data.keys().hasAll([
+        'userId', 'colonyId', 'colonyName', 'genus', 'eventDate',
+        'berriedFemales', 'hatchedCount', 'survivedCount', 'lossCount',
+        'status', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'colonyId', 'colonyName', 'genus', 'eventDate',
+        'berriedFemales', 'hatchedCount', 'survivedCount', 'lossCount',
+        'status', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && data.userId == request.auth.uid
+      && isValidId(data.colonyId)
+      && data.colonyName is string && data.colonyName.size() >= 1 && data.colonyName.size() <= 80
+      && data.genus is string && data.genus.size() <= 20 && data.genus in ['Caridina', 'Neocaridina']
+      && isValidDateStr(data.eventDate)
+      && data.berriedFemales is number && data.berriedFemales >= 0 && data.berriedFemales <= 5000
+      && data.hatchedCount is number && data.hatchedCount >= 0 && data.hatchedCount <= 50000
+      && data.survivedCount is number && data.survivedCount >= 0 && data.survivedCount <= 50000
+      && data.lossCount is number && data.lossCount >= 0 && data.lossCount <= 50000
+      && data.status is string && data.status.size() <= 20 && data.status in ['incubating', 'growing', 'completed']
+      && data.notes is string && data.notes.size() <= 400
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidInventoryItem(data) {
+      return data.keys().hasAll([
+        'userId', 'itemType', 'category', 'name', 'quantity', 'unit',
+        'minThreshold', 'unitCost', 'purchaseDate', 'lifespanMonths',
+        'condition', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'itemType', 'category', 'name', 'quantity', 'unit',
+        'minThreshold', 'unitCost', 'purchaseDate', 'lifespanMonths',
+        'condition', 'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && data.userId == request.auth.uid
+      && data.itemType is string && data.itemType.size() <= 20 && data.itemType in ['sarf', 'demirbas']
+      && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+      && data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000
+      && data.unit is string && data.unit.size() >= 1 && data.unit.size() <= 20
+      && data.minThreshold is number && data.minThreshold >= 0 && data.minThreshold <= 1000000
+      && data.unitCost is number && data.unitCost >= 0 && data.unitCost <= 10000000
+      && isValidDateStr(data.purchaseDate)
+      && data.lifespanMonths is number && data.lifespanMonths >= 0 && data.lifespanMonths <= 600
+      && data.condition is string && data.condition.size() <= 20 && data.condition in ['active', 'spare', 'maintenance', 'retired']
+      && data.notes is string && data.notes.size() <= 400
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll([
+        'userId', 'txType', 'direction', 'date', 'colonyId', 'itemLabel',
+        'genus', 'quantity', 'unitPrice', 'totalAmount', 'counterparty',
+        'notes', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'txType', 'direction', 'date', 'colonyId', 'itemLabel',
+        'genus', 'quantity', 'unitPrice', 'totalAmount', 'counterparty',
+        'shippingMethod', 'shippingCost', 'packagingCost', 'shippingFeeCollected',
+        'notes', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && data.userId == request.auth.uid
+      && data.txType is string && data.txType.size() <= 30 && data.txType in [
+        'sale_livestock', 'sale_consumable', 'buy_livestock', 'buy_consumable', 'buy_equipment', 'operating_expense'
+      ]
+      && data.direction is string && data.direction.size() <= 10 && data.direction in ['income', 'expense']
+      && (
+        (data.txType in ['sale_livestock', 'sale_consumable'] && data.direction == 'income') ||
+        (!(data.txType in ['sale_livestock', 'sale_consumable']) && data.direction == 'expense')
+      )
+      && isValidDateStr(data.date)
+      && data.colonyId is string && data.colonyId.size() <= 128 && data.colonyId.matches('^$|^[a-zA-Z0-9_\\-]+$')
+      && data.itemLabel is string && data.itemLabel.size() >= 1 && data.itemLabel.size() <= 100
+      && data.genus is string && data.genus.size() >= 1 && data.genus.size() <= 40
+      && data.quantity is number && data.quantity >= 0 && data.quantity <= 1000000
+      && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 10000000
+      && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
+      && data.counterparty is string && data.counterparty.size() <= 80
+      && (!('shippingMethod' in data) || (
+        data.shippingMethod is string
+        && data.shippingMethod.size() <= 30
+        && data.shippingMethod in ['', 'elden', 'kargo', 'kargo_strafor', 'kargo_strafor_isitici']
+      ))
+      && (!('shippingCost' in data) || (data.shippingCost is number && data.shippingCost >= 0 && data.shippingCost <= 1000000))
+      && (!('packagingCost' in data) || (data.packagingCost is number && data.packagingCost >= 0 && data.packagingCost <= 1000000))
+      && (!('shippingFeeCollected' in data) || (data.shippingFeeCollected is number && data.shippingFeeCollected >= 0 && data.shippingFeeCollected <= 1000000))
+      && data.notes is string && data.notes.size() <= 400
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function ownsColony(colonyId) {
+      return exists(/databases/$(database)/documents/colonies/$(colonyId))
+        && get(/databases/$(database)/documents/colonies/$(colonyId)).data.userId == request.auth.uid;
+    }
+
+    // 1. Users profile (PII-isolated, owner-only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwnerUid(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwnerUid(userId)
+        && isValidUserProfile(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'hatcheryName', 'monthlyOverhead', 'targetTankCount', 'updatedAt'
+        ]);
+      allow delete: if false;
+    }
+
+    // 2. Colonies (Caridina & Neocaridina tanks)
+    match /colonies/{colonyId} {
+      allow get: if isValidId(colonyId) && isOwnerUid(existing().userId);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(colonyId)
+        && isValidColony(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(colonyId)
+        && isOwnerUid(existing().userId)
+        && isValidColony(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Quick population count adjustment
+          incoming().diff(existing()).affectedKeys().hasOnly(['currentCount', 'updatedAt']) ||
+          // Action: Water parameters update
+          incoming().diff(existing()).affectedKeys().hasOnly(['ph', 'tds', 'gh', 'kh', 'tempC', 'updatedAt']) ||
+          // Action: Full colony details edit
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'tankCode', 'name', 'genus',
+            'initialCount', 'currentCount',
+            'avgBuyPrice', 'targetSellPrice',
+            'ph', 'tds', 'gh', 'kh', 'tempC', 'volumeLiters',
+            'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified() && isValidId(colonyId) && isOwnerUid(existing().userId);
+    }
+
+    // 3. Breeding Logs (Efficiency & fry survival records)
+    match /breedingLogs/{logId} {
+      allow get: if isValidId(logId) && isOwnerUid(existing().userId);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(logId)
+        && isValidBreedingLog(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && ownsColony(incoming().colonyId);
+      allow update: if isVerified()
+        && isValidId(logId)
+        && isOwnerUid(existing().userId)
+        && isValidBreedingLog(incoming())
+        && existing().status != 'completed'
+        && incoming().userId == existing().userId
+        && incoming().colonyId == existing().colonyId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Advance stage / record fry survival
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'berriedFemales', 'hatchedCount', 'survivedCount', 'lossCount', 'status', 'notes', 'updatedAt'
+          ]) ||
+          // Action: Update event date or colony display label
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'colonyName', 'genus', 'eventDate', 'berriedFemales', 'hatchedCount',
+            'survivedCount', 'lossCount', 'status', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified() && isValidId(logId) && isOwnerUid(existing().userId);
+    }
+
+    // 4. Inventory Items (Consumables / sarf & Equipment / demirbas)
+    match /inventoryItems/{itemId} {
+      allow get: if isValidId(itemId) && isOwnerUid(existing().userId);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(itemId)
+        && isValidInventoryItem(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(itemId)
+        && isOwnerUid(existing().userId)
+        && isValidInventoryItem(incoming())
+        && incoming().userId == existing().userId
+        && incoming().itemType == existing().itemType
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Stock quantity adjustment
+          incoming().diff(existing()).affectedKeys().hasOnly(['quantity', 'updatedAt']) ||
+          // Action: Equipment condition update
+          incoming().diff(existing()).affectedKeys().hasOnly(['condition', 'notes', 'updatedAt']) ||
+          // Action: Full inventory item edit
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'category', 'name', 'quantity', 'unit', 'minThreshold',
+            'unitCost', 'purchaseDate', 'lifespanMonths', 'condition', 'notes', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified() && isValidId(itemId) && isOwnerUid(existing().userId);
+    }
+
+    // 5. Financial Transactions (Purchases, Sales, Operating Expenses)
+    match /transactions/{txId} {
+      allow get: if isValidId(txId) && isOwnerUid(existing().userId);
+      allow list: if isSignedIn() && existing().userId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (incoming().colonyId == '' || ownsColony(incoming().colonyId));
+      allow update: if isVerified()
+        && isValidId(txId)
+        && isOwnerUid(existing().userId)
+        && isValidTransaction(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (incoming().colonyId == '' || incoming().colonyId == existing().colonyId || ownsColony(incoming().colonyId))
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'txType', 'direction', 'date', 'colonyId', 'itemLabel', 'genus',
+          'quantity', 'unitPrice', 'totalAmount', 'counterparty',
+          'shippingMethod', 'shippingCost', 'packagingCost', 'shippingFeeCollected',
+          'notes', 'updatedAt'
+        ]);
+      allow delete: if isVerified() && isValidId(txId) && isOwnerUid(existing().userId);
+    }
+  }
+}

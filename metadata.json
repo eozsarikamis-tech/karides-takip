@@ -1,0 +1,8 @@
+{
+  "name": "KaridesHane",
+  "description": "Caridina ve Neocaridina karides üretimi, sarf/demirbaş envanteri, verimlilik analizi ve kâr-zarar takip uygulaması.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

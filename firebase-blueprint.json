@@ -1,0 +1,425 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "User hatchery workspace profile and planning preferences.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hatcheryName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "monthlyOverhead": {
+          "type": "number"
+        },
+        "targetTankCount": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "hatcheryName",
+        "monthlyOverhead",
+        "targetTankCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Colony": {
+      "title": "Colony",
+      "description": "Aquarium livestock species/colony record.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "tankCode": {
+          "type": "string",
+          "maxLength": 24
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "genus": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "grade": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["active", "breeding", "quarantine", "archived"]
+        },
+        "initialCount": {
+          "type": "number"
+        },
+        "currentCount": {
+          "type": "number"
+        },
+        "berriedCount": {
+          "type": "number"
+        },
+        "avgBuyPrice": {
+          "type": "number"
+        },
+        "targetSellPrice": {
+          "type": "number"
+        },
+        "ph": {
+          "type": "number"
+        },
+        "tds": {
+          "type": "number"
+        },
+        "gh": {
+          "type": "number"
+        },
+        "kh": {
+          "type": "number"
+        },
+        "tempC": {
+          "type": "number"
+        },
+        "volumeLiters": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "name",
+        "genus",
+        "initialCount",
+        "currentCount",
+        "avgBuyPrice",
+        "targetSellPrice",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "BreedingLog": {
+      "title": "BreedingLog",
+      "description": "Breeding batch and fry survival efficiency record linked to a colony.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "colonyId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "colonyName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "genus": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["Caridina", "Neocaridina"]
+        },
+        "eventDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "berriedFemales": {
+          "type": "number"
+        },
+        "hatchedCount": {
+          "type": "number"
+        },
+        "survivedCount": {
+          "type": "number"
+        },
+        "lossCount": {
+          "type": "number"
+        },
+        "status": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["incubating", "growing", "completed"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "colonyId",
+        "colonyName",
+        "genus",
+        "eventDate",
+        "berriedFemales",
+        "hatchedCount",
+        "survivedCount",
+        "lossCount",
+        "status",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "InventoryItem": {
+      "title": "InventoryItem",
+      "description": "Consumable supply (sarf) or fixed equipment asset (demirbas).",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemType": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["sarf", "demirbas"]
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "unit": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 20
+        },
+        "minThreshold": {
+          "type": "number"
+        },
+        "unitCost": {
+          "type": "number"
+        },
+        "purchaseDate": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "lifespanMonths": {
+          "type": "number"
+        },
+        "condition": {
+          "type": "string",
+          "maxLength": 20,
+          "enum": ["active", "spare", "maintenance", "retired"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "itemType",
+        "category",
+        "name",
+        "quantity",
+        "unit",
+        "minThreshold",
+        "unitCost",
+        "purchaseDate",
+        "lifespanMonths",
+        "condition",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Transaction": {
+      "title": "Transaction",
+      "description": "Financial ledger record for livestock sales/purchases, supplies, equipment, and operating expenses.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "txType": {
+          "type": "string",
+          "maxLength": 30,
+          "enum": [
+            "sale_livestock",
+            "sale_consumable",
+            "buy_livestock",
+            "buy_consumable",
+            "buy_equipment",
+            "operating_expense"
+          ]
+        },
+        "direction": {
+          "type": "string",
+          "maxLength": 10,
+          "enum": ["income", "expense"]
+        },
+        "date": {
+          "type": "string",
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$"
+        },
+        "colonyId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^$|^[a-zA-Z0-9_\\-]+$"
+        },
+        "itemLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100
+        },
+        "genus": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "quantity": {
+          "type": "number"
+        },
+        "unitPrice": {
+          "type": "number"
+        },
+        "totalAmount": {
+          "type": "number"
+        },
+        "counterparty": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "shippingMethod": {
+          "type": "string",
+          "maxLength": 30,
+          "enum": ["", "elden", "kargo", "kargo_strafor", "kargo_strafor_isitici"]
+        },
+        "shippingCost": {
+          "type": "number"
+        },
+        "packagingCost": {
+          "type": "number"
+        },
+        "shippingFeeCollected": {
+          "type": "number"
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "txType",
+        "direction",
+        "date",
+        "colonyId",
+        "itemLabel",
+        "genus",
+        "quantity",
+        "unitPrice",
+        "totalAmount",
+        "counterparty",
+        "notes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Owner-private hatchery workspace settings."
+    },
+    "/colonies/{colonyId}": {
+      "schema": { "$ref": "#/entities/Colony" },
+      "description": "Shrimp colonies (Caridina and Neocaridina) owned by the authenticated user."
+    },
+    "/breedingLogs/{logId}": {
+      "schema": { "$ref": "#/entities/BreedingLog" },
+      "description": "Breeding batch and efficiency logs linked to user colonies."
+    },
+    "/inventoryItems/{itemId}": {
+      "schema": { "$ref": "#/entities/InventoryItem" },
+      "description": "Consumable supplies (sarf) and fixed equipment assets (demirbas)."
+    },
+    "/transactions/{txId}": {
+      "schema": { "$ref": "#/entities/Transaction" },
+      "description": "Financial purchase, sales, and expense records for P&L analysis."
+    }
+  }
+}

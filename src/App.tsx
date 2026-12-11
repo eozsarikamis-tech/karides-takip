@@ -1,0 +1,709 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { onSnapshot, query, where } from 'firebase/firestore';
+import {
+  auth,
+  handleFirestoreError,
+  OperationType,
+  signOutHatchery,
+  subscribeDriveAccessToken,
+} from './lib/firebase';
+import {
+  getColoniesCollection,
+  getInventoryCollection,
+  getTransactionsCollection,
+  getUserProfileDoc,
+  seedSampleHatcheryData,
+} from './services/hatcheryService';
+import {
+  computeHatcheryDataFingerprint,
+  loadDriveSyncPrefs,
+  saveDriveSyncPrefs,
+  type DriveSyncPrefs,
+} from './services/driveService';
+import type {
+  Colony,
+  FinanceTab,
+  InventoryItem,
+  NavSection,
+  Transaction,
+  UserProfile,
+} from './types';
+import { AuthScreen } from './components/AuthScreen';
+import { OverviewView } from './components/OverviewView';
+import { ColoniesView } from './components/ColoniesView';
+import { TradesView } from './components/TradesView';
+import { InventoryView } from './components/InventoryView';
+import { FinanceView } from './components/FinanceView';
+import { TradeModal, type TradeModalMode } from './components/TradeModal';
+import { DriveSyncModal } from './components/DriveSyncModal';
+import { ExcelImportModal } from './components/ExcelImportModal';
+import {
+  ArrowDownLeft,
+  ArrowLeftRight,
+  ArrowUpRight,
+  Box,
+  FileSpreadsheet,
+  Fish,
+  HardDrive,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Plus,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+
+const NAV_ITEMS: Array<{
+  id: NavSection;
+  label: string;
+  mobileLabel: string;
+  ctaLabel?: string;
+  mobileCtaLabel?: string;
+  icon: typeof LayoutDashboard;
+}> = [
+  { id: 'overview', label: 'Genel Bakış', mobileLabel: 'Genel', icon: LayoutDashboard },
+  {
+    id: 'colonies',
+    label: 'Canlılar',
+    mobileLabel: 'Canlılar',
+    ctaLabel: 'Yeni Canlı',
+    mobileCtaLabel: 'Canlı Ekle',
+    icon: Fish,
+  },
+  {
+    id: 'trades',
+    label: 'Alış & Satış',
+    mobileLabel: 'Alış/Satış',
+    icon: ArrowLeftRight,
+  },
+  {
+    id: 'inventory',
+    label: 'Envanter',
+    mobileLabel: 'Envanter',
+    ctaLabel: 'Sarf / Demirbaş Ekle',
+    mobileCtaLabel: 'Ürün Ekle',
+    icon: Box,
+  },
+  { id: 'finance', label: 'Finans & Kâr-Zarar', mobileLabel: 'Finans', icon: TrendingUp },
+];
+
+export default function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+
+  const [section, setSection] = useState<NavSection>('overview');
+  const [financeTab, setFinanceTab] = useState<FinanceTab>('summary');
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [colonies, setColonies] = useState<Colony[]>([]);
+  const [inventory, setInventory] = useState<InventoryItem[]>([]);
+  const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [dataLoading, setDataLoading] = useState(true);
+  const [seeding, setSeeding] = useState(false);
+
+  const [autoOpenFor, setAutoOpenFor] = useState<NavSection | null>(null);
+  const [tradeModalMode, setTradeModalMode] = useState<TradeModalMode | null>(null);
+  const clearAutoOpen = useCallback(() => setAutoOpenFor(null), []);
+
+  const [driveToken, setDriveToken] = useState<string | null>(null);
+  const [driveModalOpen, setDriveModalOpen] = useState(false);
+  const [driveModalInitialConfirm, setDriveModalInitialConfirm] = useState(false);
+  const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [driveSyncPrefs, setDriveSyncPrefs] = useState<DriveSyncPrefs>({
+    lastSyncedHash: null,
+    lastSyncedAt: null,
+    autoPromptEnabled: true,
+  });
+  const [dismissedSyncHash, setDismissedSyncHash] = useState<string | null>(null);
+
+  useEffect(() => {
+    return subscribeDriveAccessToken(setDriveToken);
+  }, []);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+      setUser(firebaseUser);
+      setAuthReady(true);
+      if (firebaseUser) {
+        setDriveSyncPrefs(loadDriveSyncPrefs(firebaseUser.uid));
+      } else {
+        setProfile(null);
+        setColonies([]);
+        setInventory([]);
+        setTransactions([]);
+        setDataLoading(false);
+        setDriveModalOpen(false);
+        setExcelModalOpen(false);
+        setDismissedSyncHash(null);
+      }
+    });
+    return unsub;
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    setDataLoading(true);
+    let loadedFlags = { colonies: false, inv: false, txs: false };
+    const markLoaded = (key: keyof typeof loadedFlags) => {
+      loadedFlags = { ...loadedFlags, [key]: true };
+      if (loadedFlags.colonies && loadedFlags.inv && loadedFlags.txs) {
+        setDataLoading(false);
+      }
+    };
+
+    const unsubProfile = onSnapshot(
+      getUserProfileDoc(user.uid),
+      (snap) => {
+        if (snap.exists()) {
+          setProfile({ id: snap.id, ...(snap.data() as Omit<UserProfile, 'id'>) });
+        } else {
+          setProfile(null);
+        }
+      },
+      (err) => handleFirestoreError(err, OperationType.GET, `users/${user.uid}`)
+    );
+
+    const unsubColonies = onSnapshot(
+      query(getColoniesCollection(), where('userId', '==', user.uid)),
+      (snap) => {
+        setColonies(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Colony, 'id'>) })));
+        markLoaded('colonies');
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'colonies')
+    );
+
+    const unsubInv = onSnapshot(
+      query(getInventoryCollection(), where('userId', '==', user.uid)),
+      (snap) => {
+        setInventory(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InventoryItem, 'id'>) }))
+        );
+        markLoaded('inv');
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'inventoryItems')
+    );
+
+    const unsubTxs = onSnapshot(
+      query(getTransactionsCollection(), where('userId', '==', user.uid)),
+      (snap) => {
+        setTransactions(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Transaction, 'id'>) }))
+        );
+        markLoaded('txs');
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'transactions')
+    );
+
+    return () => {
+      unsubProfile();
+      unsubColonies();
+      unsubInv();
+      unsubTxs();
+    };
+  }, [authReady, user]);
+
+  const hatcheryName = profile?.hatcheryName || user?.displayName || 'KaridesHane';
+
+  const currentDataHash = useMemo(
+    () => computeHatcheryDataFingerprint(hatcheryName, transactions, colonies, inventory),
+    [hatcheryName, transactions, colonies, inventory]
+  );
+
+  const hasAnyRecords = transactions.length > 0 || colonies.length > 0 || inventory.length > 0;
+  const hasPendingDriveChanges =
+    !dataLoading && hasAnyRecords && driveSyncPrefs.lastSyncedHash !== currentDataHash;
+
+  const showDriveUpdatePrompt =
+    Boolean(user) &&
+    driveSyncPrefs.autoPromptEnabled &&
+    hasPendingDriveChanges &&
+    dismissedSyncHash !== currentDataHash &&
+    (Boolean(driveToken) || Boolean(driveSyncPrefs.lastSyncedAt));
+
+  const openDriveModal = (initialConfirm = false) => {
+    setDriveModalInitialConfirm(initialConfirm);
+    setDriveModalOpen(true);
+    setMobileMenuOpen(false);
+  };
+
+  const openExcelModal = () => {
+    setDriveModalOpen(false);
+    setMobileMenuOpen(false);
+    setExcelModalOpen(true);
+  };
+
+  const handleDriveSyncSuccess = (syncedAtIso: string) => {
+    if (!user) return;
+    const nextPrefs: DriveSyncPrefs = {
+      ...driveSyncPrefs,
+      lastSyncedHash: currentDataHash,
+      lastSyncedAt: syncedAtIso,
+    };
+    setDriveSyncPrefs(nextPrefs);
+    saveDriveSyncPrefs(user.uid, nextPrefs);
+    setDismissedSyncHash(null);
+  };
+
+  const handleToggleDriveAutoPrompt = (enabled: boolean) => {
+    if (!user) return;
+    const nextPrefs: DriveSyncPrefs = {
+      ...driveSyncPrefs,
+      autoPromptEnabled: enabled,
+    };
+    setDriveSyncPrefs(nextPrefs);
+    saveDriveSyncPrefs(user.uid, nextPrefs);
+  };
+
+  if (!authReady) {
+    return (
+      <div className="min-h-screen bg-slate-50 flex items-center justify-center">
+        <div className="text-sm text-slate-500">Yükleniyor...</div>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <AuthScreen />;
+  }
+
+  const activeNav = NAV_ITEMS.find((i) => i.id === section) ?? NAV_ITEMS[0];
+
+  const handlePrimaryCta = () => {
+    if (section === 'colonies' || section === 'inventory') {
+      setAutoOpenFor(section);
+    }
+  };
+
+  const handleSeedSample = async () => {
+    setSeeding(true);
+    try {
+      await seedSampleHatcheryData(user.uid, Boolean(profile));
+    } finally {
+      setSeeding(false);
+    }
+  };
+
+  const handleSelectNav = (id: NavSection, nextFinanceTab?: FinanceTab) => {
+    setSection(id);
+    if (nextFinanceTab) {
+      setFinanceTab(nextFinanceTab);
+    } else if (id === 'finance' && section !== 'finance') {
+      setFinanceTab('summary');
+    }
+    setMobileMenuOpen(false);
+  };
+
+  const lowStockCount = inventory.filter(
+    (i) => i.itemType === 'sarf' && i.quantity <= i.minThreshold
+  ).length;
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex">
+      {/* Desktop Sidebar (240px) */}
+      <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
+        <div className="h-14 px-5 flex items-center border-b border-slate-200">
+          <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
+            KaridesHane
+          </span>
+        </div>
+
+        <nav className="flex-1 p-3 space-y-1">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectNav(item.id)}
+                className={`w-full flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-teal-50 text-teal-800'
+                    : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                }`}
+              >
+                <span className="inline-flex items-center gap-2.5 min-w-0">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.id === 'inventory' && lowStockCount > 0 && (
+                  <span className="font-mono text-xs text-amber-700 font-semibold">
+                    {lowStockCount}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        <div className="p-4 border-t border-slate-200 space-y-2.5">
+          <button
+            type="button"
+            onClick={() => openDriveModal(false)}
+            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <span className="inline-flex items-center gap-2 min-w-0">
+              <HardDrive className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+              <span className="truncate">Google Drive</span>
+            </span>
+            {hasPendingDriveChanges && (
+              <span className="text-[11px] font-semibold text-teal-700 shrink-0">Güncelle</span>
+            )}
+          </button>
+          <button
+            type="button"
+            onClick={openExcelModal}
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+            <span className="truncate">Excel Şablon &amp; Yükle</span>
+          </button>
+          <div className="min-w-0 pt-1">
+            <div className="text-xs font-semibold text-slate-900 truncate">
+              {profile?.hatcheryName || user.displayName || 'Üretimhanem'}
+            </div>
+            <div className="text-xs text-slate-500 truncate">{user.email}</div>
+          </div>
+          <button
+            type="button"
+            onClick={() => void signOutHatchery()}
+            className="w-full inline-flex items-center justify-center gap-2 px-3 py-2 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <LogOut className="w-3.5 h-3.5" />
+            <span>Çıkış Yap</span>
+          </button>
+        </div>
+      </aside>
+
+      {/* Mobile Account Drawer */}
+      {mobileMenuOpen && (
+        <div className="fixed inset-0 z-50 lg:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <div className="relative w-72 max-w-[82vw] bg-white h-full flex flex-col border-r border-slate-200 z-10 pb-safe">
+            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
+              <span className="font-display text-lg font-bold text-slate-900">KaridesHane</span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                aria-label="Menüyü kapat"
+                className="min-w-[44px] min-h-[44px] -mr-2 flex items-center justify-center text-slate-500 active:bg-slate-100 rounded-lg"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <nav className="flex-1 p-3 space-y-1">
+              {NAV_ITEMS.map((item) => {
+                const Icon = item.icon;
+                const active = section === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => handleSelectNav(item.id)}
+                    className={`w-full min-h-[46px] flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap ${
+                      active ? 'bg-teal-50 text-teal-800' : 'text-slate-600 active:bg-slate-100'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-3">
+                      <Icon className="w-4 h-4 shrink-0" />
+                      <span>{item.label}</span>
+                    </span>
+                    {item.id === 'inventory' && lowStockCount > 0 && (
+                      <span className="font-mono text-xs text-amber-700 font-semibold">
+                        {lowStockCount}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+            <div className="p-4 border-t border-slate-200 space-y-3">
+              <button
+                type="button"
+                onClick={() => openDriveModal(false)}
+                className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium text-slate-800 bg-slate-50 active:bg-slate-100 border border-slate-200 rounded-xl"
+              >
+                <span className="inline-flex items-center gap-2.5">
+                  <HardDrive className="w-4 h-4 text-teal-700" />
+                  <span>Google Drive</span>
+                </span>
+                {hasPendingDriveChanges && (
+                  <span className="text-[11px] font-semibold text-teal-700">Güncelle</span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={openExcelModal}
+                className="w-full min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium text-slate-800 bg-slate-50 active:bg-slate-100 border border-slate-200 rounded-xl"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
+                <span>Excel Şablon &amp; Yükle</span>
+              </button>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900 truncate">
+                  {profile?.hatcheryName || user.displayName || 'Üretimhanem'}
+                </div>
+                <div className="text-xs text-slate-500 truncate">{user.email}</div>
+              </div>
+              <button
+                type="button"
+                onClick={() => void signOutHatchery()}
+                className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-medium text-slate-700 bg-slate-100 active:bg-slate-200 rounded-xl"
+              >
+                <LogOut className="w-4 h-4" />
+                <span>Çıkış Yap</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Main Content Area */}
+      <div className="flex-1 lg:pl-60 flex flex-col min-w-0">
+        {/* Clean 1-Row Sticky Top Bar */}
+        <header className="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
+          <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              aria-label="Menüyü aç"
+              className="lg:hidden min-w-[42px] min-h-[42px] -ml-1.5 flex items-center justify-center text-slate-600 hover:text-slate-900 active:bg-slate-100 rounded-lg shrink-0"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+            <div className="flex items-center gap-2 text-sm min-w-0">
+              <span className="hidden sm:inline text-slate-400 whitespace-nowrap">
+                {profile?.hatcheryName || 'KaridesHane'}
+              </span>
+              <span className="hidden sm:inline text-slate-300">/</span>
+              <h1 className="font-display text-base sm:text-sm font-semibold text-slate-900 truncate">
+                {activeNav.label}
+              </h1>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => openDriveModal(false)}
+              aria-label="Google Drive entegrasyonu"
+              title="Google Drive"
+              className={`lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                hasPendingDriveChanges
+                  ? 'border-teal-300 bg-teal-50 text-teal-800'
+                  : 'border-slate-200 bg-white text-slate-600 active:bg-slate-100'
+              }`}
+            >
+              <HardDrive className="w-4 h-4" />
+            </button>
+
+            {section === 'overview' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setTradeModalMode('buy')}
+                  className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-semibold text-slate-800 bg-white border border-slate-300 hover:bg-slate-50 active:scale-[0.98] rounded-lg transition-all whitespace-nowrap shrink-0"
+                >
+                  <ArrowDownLeft className="w-3.5 h-3.5 text-slate-600" />
+                  <span>Alış</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setTradeModalMode('sale')}
+                  className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 active:scale-[0.98] rounded-lg transition-all whitespace-nowrap shrink-0"
+                >
+                  <ArrowUpRight className="w-3.5 h-3.5" />
+                  <span>Satış</span>
+                </button>
+              </>
+            ) : activeNav.ctaLabel ? (
+              <button
+                type="button"
+                onClick={handlePrimaryCta}
+                className="min-h-[40px] sm:min-h-0 inline-flex items-center gap-1.5 px-3 sm:px-3.5 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 active:scale-[0.98] rounded-lg transition-all whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span className="sm:hidden">{activeNav.mobileCtaLabel ?? activeNav.ctaLabel}</span>
+                <span className="hidden sm:inline">{activeNav.ctaLabel}</span>
+              </button>
+            ) : null}
+          </div>
+        </header>
+
+        {/* Viewport Content (Extra bottom padding on mobile for fixed thumb tab bar) */}
+        <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1360px] w-full mx-auto">
+          {showDriveUpdatePrompt && (
+            <div className="mb-4 bg-white border border-teal-200 rounded-xl px-3.5 py-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                <HardDrive className="w-4 h-4 text-teal-700 mt-0.5 sm:mt-0 shrink-0" />
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  {driveToken
+                    ? 'Yeni işlemleriniz kaydedildi — Google Drive dosyalarınızı şimdi güncelleyebilirsiniz.'
+                    : 'Yeni işlemleriniz kaydedildi — Google Drive bağlantısını yenileyip dosyalarınızı güncelleyin.'}
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setDismissedSyncHash(currentDataHash)}
+                  className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Şimdi Değil
+                </button>
+                <button
+                  type="button"
+                  onClick={() => openDriveModal(Boolean(driveToken))}
+                  className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  {driveToken ? "Drive'ı Güncelle" : "Drive'a Bağlan"}
+                </button>
+              </div>
+            </div>
+          )}
+          {dataLoading ? (
+            <div className="space-y-6 animate-pulse">
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+                {[1, 2, 3, 4].map((n) => (
+                  <div key={n} className="h-28 bg-white border border-slate-200 rounded-xl" />
+                ))}
+              </div>
+              <div className="h-72 bg-white border border-slate-200 rounded-xl" />
+            </div>
+          ) : (
+            <>
+              {section === 'overview' && (
+                <OverviewView
+                  colonies={colonies}
+                  inventory={inventory}
+                  transactions={transactions}
+                  onNavigate={handleSelectNav}
+                  onSeedSample={handleSeedSample}
+                  seeding={seeding}
+                />
+              )}
+              {section === 'colonies' && (
+                <ColoniesView
+                  uid={user.uid}
+                  colonies={colonies}
+                  autoOpenCreate={autoOpenFor === 'colonies'}
+                  onConsumeAutoOpen={clearAutoOpen}
+                />
+              )}
+              {section === 'trades' && (
+                <TradesView
+                  colonies={colonies}
+                  inventory={inventory}
+                  transactions={transactions}
+                  onGoToOverview={() => handleSelectNav('overview')}
+                  onOpenExcelImport={openExcelModal}
+                />
+              )}
+              {section === 'inventory' && (
+                <InventoryView
+                  uid={user.uid}
+                  colonies={colonies}
+                  inventory={inventory}
+                  autoOpenCreate={autoOpenFor === 'inventory'}
+                  onConsumeAutoOpen={clearAutoOpen}
+                  onGoToColonies={() => handleSelectNav('colonies')}
+                />
+              )}
+              {section === 'finance' && (
+                <FinanceView
+                  colonies={colonies}
+                  inventory={inventory}
+                  transactions={transactions}
+                  activeTab={financeTab}
+                  onTabChange={setFinanceTab}
+                />
+              )}
+            </>
+          )}
+        </main>
+      </div>
+
+      {/* Fixed Mobile Bottom Navigation Bar (Thumb Reach Zone) */}
+      <nav
+        aria-label="Ana menü"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
+      >
+        <div className="grid grid-cols-5 h-15">
+          {NAV_ITEMS.map((item) => {
+            const Icon = item.icon;
+            const active = section === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => handleSelectNav(item.id)}
+                aria-current={active ? 'page' : undefined}
+                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] transition-colors active:bg-slate-50 ${
+                  active ? 'text-teal-700' : 'text-slate-500'
+                }`}
+              >
+                <span className="relative">
+                  <Icon className="w-5 h-5" strokeWidth={active ? 2.25 : 1.75} />
+                  {item.id === 'inventory' && lowStockCount > 0 && (
+                    <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-600 text-white text-[9px] font-mono font-bold flex items-center justify-center">
+                      {lowStockCount}
+                    </span>
+                  )}
+                </span>
+                <span
+                  className={`text-[10px] leading-tight whitespace-nowrap ${
+                    active ? 'font-semibold text-teal-800' : 'font-medium text-slate-500'
+                  }`}
+                >
+                  {item.mobileLabel}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </nav>
+
+      {tradeModalMode && (
+        <TradeModal
+          mode={tradeModalMode}
+          uid={user.uid}
+          colonies={colonies}
+          inventory={inventory}
+          onClose={() => setTradeModalMode(null)}
+        />
+      )}
+
+      {driveModalOpen && (
+        <DriveSyncModal
+          uid={user.uid}
+          hatcheryName={hatcheryName}
+          driveToken={driveToken}
+          colonies={colonies}
+          inventory={inventory}
+          transactions={transactions}
+          hasPendingChanges={hasPendingDriveChanges}
+          syncPrefs={driveSyncPrefs}
+          initialConfirmSync={driveModalInitialConfirm}
+          onSyncSuccess={handleDriveSyncSuccess}
+          onToggleAutoPrompt={handleToggleDriveAutoPrompt}
+          onOpenExcelImport={openExcelModal}
+          onClose={() => setDriveModalOpen(false)}
+        />
+      )}
+
+      {excelModalOpen && (
+        <ExcelImportModal
+          uid={user.uid}
+          colonies={colonies}
+          inventory={inventory}
+          transactions={transactions}
+          onClose={() => setExcelModalOpen(false)}
+        />
+      )}
+    </div>
+  );
+}
