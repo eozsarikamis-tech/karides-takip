@@ -62,6 +62,7 @@ export interface DriveSyncPrefs {
   lastSyncedHash: string | null;
   lastSyncedAt: string | null;
   autoPromptEnabled: boolean;
+  autoSyncEnabled: boolean;
 }
 
 export class DriveAuthError extends Error {
@@ -79,7 +80,12 @@ export function loadDriveSyncPrefs(uid: string): DriveSyncPrefs {
   try {
     const raw = window.localStorage.getItem(prefsKey(uid));
     if (!raw) {
-      return { lastSyncedHash: null, lastSyncedAt: null, autoPromptEnabled: true };
+      return {
+        lastSyncedHash: null,
+        lastSyncedAt: null,
+        autoPromptEnabled: true,
+        autoSyncEnabled: true,
+      };
     }
     const parsed = JSON.parse(raw) as Partial<DriveSyncPrefs>;
     return {
@@ -87,9 +93,16 @@ export function loadDriveSyncPrefs(uid: string): DriveSyncPrefs {
       lastSyncedAt: typeof parsed.lastSyncedAt === 'string' ? parsed.lastSyncedAt : null,
       autoPromptEnabled:
         typeof parsed.autoPromptEnabled === 'boolean' ? parsed.autoPromptEnabled : true,
+      autoSyncEnabled:
+        typeof parsed.autoSyncEnabled === 'boolean' ? parsed.autoSyncEnabled : true,
     };
   } catch {
-    return { lastSyncedHash: null, lastSyncedAt: null, autoPromptEnabled: true };
+    return {
+      lastSyncedHash: null,
+      lastSyncedAt: null,
+      autoPromptEnabled: true,
+      autoSyncEnabled: true,
+    };
   }
 }
 

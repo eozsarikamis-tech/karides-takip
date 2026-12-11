@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
 import { limit, onSnapshot, query } from 'firebase/firestore';
 import {
   auth,
+  connectGoogleDriveAccount,
   handleFirestoreError,
   isDriveAuthorizedEmail,
   isEmailAuthorized,
@@ -20,8 +21,13 @@ import {
 } from './services/hatcheryService';
 import {
   computeHatcheryDataFingerprint,
+  DRIVE_CSV_FILENAME,
+  DRIVE_FOLDER_NAME,
+  DRIVE_JSON_FILENAME,
+  DriveAuthError,
   loadDriveSyncPrefs,
   saveDriveSyncPrefs,
+  syncHatcheryToDrive,
   type DriveSyncPrefs,
 } from './services/driveService';
 import type {
@@ -122,8 +128,20 @@ export default function App() {
     lastSyncedHash: null,
     lastSyncedAt: null,
     autoPromptEnabled: true,
+    autoSyncEnabled: true,
   });
   const [dismissedSyncHash, setDismissedSyncHash] = useState<string | null>(null);
+
+  const [driveAutoConnecting, setDriveAutoConnecting] = useState(false);
+  const [driveAutoConnectBlocked, setDriveAutoConnectBlocked] = useState(false);
+  const [driveConnectBannerDismissed, setDriveConnectBannerDismissed] = useState(false);
+  const [autoSyncApprovedForSession, setAutoSyncApprovedForSession] = useState(false);
+  const [autoSyncDismissedForSession, setAutoSyncDismissedForSession] = useState(false);
+  const [autoSyncRunning, setAutoSyncRunning] = useState(false);
+
+  const autoConnectAttemptedRef = useRef(false);
+  const autoSyncInFlightRef = useRef(false);
+  const lastAutoSyncFailedHashRef = useRef<string | null>(null);
 
   useEffect(() => {
     return subscribeDriveAccessToken(setDriveToken);
@@ -143,6 +161,12 @@ export default function App() {
         setDriveModalOpen(false);
         setExcelModalOpen(false);
         setDismissedSyncHash(null);
+        setDriveAutoConnectBlocked(false);
+        setDriveConnectBannerDismissed(false);
+        setAutoSyncApprovedForSession(false);
+        setAutoSyncDismissedForSession(false);
+        autoConnectAttemptedRef.current = false;
+        lastAutoSyncFailedHashRef.current = null;
         void signOutHatchery();
         return;
       }
@@ -155,10 +179,13 @@ export default function App() {
           setDriveSyncPrefs(loadDriveSyncPrefs(firebaseUser.uid));
         } else {
           setDriveModalOpen(false);
+          setDriveAutoConnectBlocked(false);
+          setAutoSyncApprovedForSession(false);
           setDriveSyncPrefs({
             lastSyncedHash: null,
             lastSyncedAt: null,
             autoPromptEnabled: false,
+            autoSyncEnabled: false,
           });
         }
       } else {
@@ -170,6 +197,12 @@ export default function App() {
         setDriveModalOpen(false);
         setExcelModalOpen(false);
         setDismissedSyncHash(null);
+        setDriveAutoConnectBlocked(false);
+        setDriveConnectBannerDismissed(false);
+        setAutoSyncApprovedForSession(false);
+        setAutoSyncDismissedForSession(false);
+        autoConnectAttemptedRef.current = false;
+        lastAutoSyncFailedHashRef.current = null;
       }
     });
     return unsub;
@@ -252,13 +285,184 @@ export default function App() {
     hasAnyRecords &&
     driveSyncPrefs.lastSyncedHash !== currentDataHash;
 
+  // Automatically attempt Google Drive connection on app launch for Drive-authorized user
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user ||
+      !canUseGoogleDrive ||
+      !driveSyncPrefs.autoSyncEnabled ||
+      driveToken ||
+      autoConnectAttemptedRef.current
+    ) {
+      return;
+    }
+
+    const timer = window.setTimeout(() => {
+      if (autoConnectAttemptedRef.current) return;
+      autoConnectAttemptedRef.current = true;
+      setDriveAutoConnecting(true);
+      void connectGoogleDriveAccount({ autoAttempt: true })
+        .then((res) => {
+          if (res.accessToken) {
+            setDriveAutoConnectBlocked(false);
+          } else {
+            setDriveAutoConnectBlocked(true);
+          }
+        })
+        .catch(() => {
+          setDriveAutoConnectBlocked(true);
+        })
+        .finally(() => {
+          setDriveAutoConnecting(false);
+        });
+    }, 250);
+
+    return () => window.clearTimeout(timer);
+  }, [authReady, user, canUseGoogleDrive, driveSyncPrefs.autoSyncEnabled, driveToken]);
+
+  // Clear reconnect prompt once Drive token becomes active
+  useEffect(() => {
+    if (driveToken) {
+      setDriveAutoConnectBlocked(false);
+      setDriveConnectBannerDismissed(false);
+    }
+  }, [driveToken]);
+
+  const handleDriveSyncSuccess = useCallback(
+    (syncedAtIso: string, syncedHash = currentDataHash) => {
+      if (!user) return;
+      setDriveSyncPrefs((prev) => {
+        const nextPrefs: DriveSyncPrefs = {
+          ...prev,
+          lastSyncedHash: syncedHash,
+          lastSyncedAt: syncedAtIso,
+        };
+        saveDriveSyncPrefs(user.uid, nextPrefs);
+        return nextPrefs;
+      });
+      setDismissedSyncHash(null);
+      lastAutoSyncFailedHashRef.current = null;
+      if (driveSyncPrefs.autoSyncEnabled) {
+        setAutoSyncApprovedForSession(true);
+      }
+    },
+    [user, currentDataHash, driveSyncPrefs.autoSyncEnabled]
+  );
+
+  // Automatic debounced Drive synchronization after explicit session confirmation
+  useEffect(() => {
+    if (
+      !canUseGoogleDrive ||
+      !user ||
+      !driveToken ||
+      dataLoading ||
+      !hasAnyRecords ||
+      !driveSyncPrefs.autoSyncEnabled ||
+      !autoSyncApprovedForSession ||
+      !hasPendingDriveChanges ||
+      autoSyncInFlightRef.current ||
+      lastAutoSyncFailedHashRef.current === currentDataHash
+    ) {
+      return;
+    }
+
+    const targetHash = currentDataHash;
+    const delayMs = driveSyncPrefs.lastSyncedAt ? 1600 : 300;
+    const timer = window.setTimeout(() => {
+      if (autoSyncInFlightRef.current) return;
+      autoSyncInFlightRef.current = true;
+      setAutoSyncRunning(true);
+
+      void syncHatcheryToDrive({
+        accessToken: driveToken,
+        hatcheryName,
+        transactions,
+        colonies,
+        inventory,
+      })
+        .then(() => {
+          handleDriveSyncSuccess(new Date().toISOString(), targetHash);
+        })
+        .catch((err) => {
+          if (err instanceof DriveAuthError) {
+            setAutoSyncApprovedForSession(false);
+            setDriveAutoConnectBlocked(true);
+            setDriveConnectBannerDismissed(false);
+          } else {
+            lastAutoSyncFailedHashRef.current = targetHash;
+          }
+        })
+        .finally(() => {
+          autoSyncInFlightRef.current = false;
+          setAutoSyncRunning(false);
+        });
+    }, delayMs);
+
+    return () => window.clearTimeout(timer);
+  }, [
+    canUseGoogleDrive,
+    user,
+    driveToken,
+    dataLoading,
+    hasAnyRecords,
+    driveSyncPrefs.autoSyncEnabled,
+    driveSyncPrefs.lastSyncedAt,
+    autoSyncApprovedForSession,
+    hasPendingDriveChanges,
+    currentDataHash,
+    hatcheryName,
+    transactions,
+    colonies,
+    inventory,
+    handleDriveSyncSuccess,
+  ]);
+
+  const showAutoSyncConfirmDialog =
+    canUseGoogleDrive &&
+    Boolean(user) &&
+    Boolean(driveToken) &&
+    !dataLoading &&
+    hasAnyRecords &&
+    driveSyncPrefs.autoSyncEnabled &&
+    !autoSyncApprovedForSession &&
+    !autoSyncDismissedForSession &&
+    !driveModalOpen;
+
+  const showDriveReconnectBanner =
+    canUseGoogleDrive &&
+    Boolean(user) &&
+    !driveToken &&
+    driveSyncPrefs.autoSyncEnabled &&
+    driveAutoConnectBlocked &&
+    !driveConnectBannerDismissed;
+
   const showDriveUpdatePrompt =
     canUseGoogleDrive &&
     Boolean(user) &&
     driveSyncPrefs.autoPromptEnabled &&
+    !autoSyncApprovedForSession &&
+    !showAutoSyncConfirmDialog &&
+    !showDriveReconnectBanner &&
     hasPendingDriveChanges &&
     dismissedSyncHash !== currentDataHash &&
     (Boolean(driveToken) || Boolean(driveSyncPrefs.lastSyncedAt));
+
+  const handleConnectDriveDirectly = async () => {
+    if (!canUseGoogleDrive || driveAutoConnecting) return;
+    setDriveAutoConnecting(true);
+    try {
+      const res = await connectGoogleDriveAccount();
+      if (res.accessToken) {
+        setDriveAutoConnectBlocked(false);
+        setAutoSyncDismissedForSession(false);
+      }
+    } catch {
+      setDriveAutoConnectBlocked(true);
+    } finally {
+      setDriveAutoConnecting(false);
+    }
+  };
 
   const openDriveModal = (initialConfirm = false) => {
     if (!canUseGoogleDrive) return;
@@ -273,18 +477,6 @@ export default function App() {
     setExcelModalOpen(true);
   };
 
-  const handleDriveSyncSuccess = (syncedAtIso: string) => {
-    if (!user) return;
-    const nextPrefs: DriveSyncPrefs = {
-      ...driveSyncPrefs,
-      lastSyncedHash: currentDataHash,
-      lastSyncedAt: syncedAtIso,
-    };
-    setDriveSyncPrefs(nextPrefs);
-    saveDriveSyncPrefs(user.uid, nextPrefs);
-    setDismissedSyncHash(null);
-  };
-
   const handleToggleDriveAutoPrompt = (enabled: boolean) => {
     if (!user) return;
     const nextPrefs: DriveSyncPrefs = {
@@ -293,6 +485,22 @@ export default function App() {
     };
     setDriveSyncPrefs(nextPrefs);
     saveDriveSyncPrefs(user.uid, nextPrefs);
+  };
+
+  const handleToggleDriveAutoSync = (enabled: boolean) => {
+    if (!user) return;
+    const nextPrefs: DriveSyncPrefs = {
+      ...driveSyncPrefs,
+      autoSyncEnabled: enabled,
+    };
+    setDriveSyncPrefs(nextPrefs);
+    saveDriveSyncPrefs(user.uid, nextPrefs);
+    if (enabled) {
+      setAutoSyncDismissedForSession(false);
+      lastAutoSyncFailedHashRef.current = null;
+    } else {
+      setAutoSyncApprovedForSession(false);
+    }
   };
 
   if (!authReady) {
@@ -393,9 +601,13 @@ export default function App() {
                 <HardDrive className="w-3.5 h-3.5 text-teal-700 shrink-0" />
                 <span className="truncate">Google Drive</span>
               </span>
-              {hasPendingDriveChanges && (
+              {autoSyncRunning ? (
+                <span className="text-[11px] font-semibold text-teal-700 shrink-0">
+                  Eşitleniyor...
+                </span>
+              ) : hasPendingDriveChanges ? (
                 <span className="text-[11px] font-semibold text-teal-700 shrink-0">Güncelle</span>
-              )}
+              ) : null}
             </button>
           )}
           <button
@@ -487,9 +699,11 @@ export default function App() {
                     <HardDrive className="w-4 h-4 text-teal-700" />
                     <span>Google Drive</span>
                   </span>
-                  {hasPendingDriveChanges && (
+                  {autoSyncRunning ? (
+                    <span className="text-[11px] font-semibold text-teal-700">Eşitleniyor...</span>
+                  ) : hasPendingDriveChanges ? (
                     <span className="text-[11px] font-semibold text-teal-700">Güncelle</span>
-                  )}
+                  ) : null}
                 </button>
               )}
               <button
@@ -597,6 +811,34 @@ export default function App() {
         {/* Viewport Content (Extra bottom padding on mobile for fixed thumb tab bar) */}
         <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1360px] w-full mx-auto">
           <PWAInstallButton variant="banner" />
+          {showDriveReconnectBanner && (
+            <div className="mb-4 bg-white border border-teal-200 rounded-xl px-3.5 py-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+              <div className="flex items-start sm:items-center gap-2.5 min-w-0">
+                <HardDrive className="w-4 h-4 text-teal-700 mt-0.5 sm:mt-0 shrink-0" />
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  Otomatik Google Drive senkronizasyonunu başlatmak için tek dokunuşla Drive
+                  oturumunu açın.
+                </p>
+              </div>
+              <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
+                <button
+                  type="button"
+                  onClick={() => setDriveConnectBannerDismissed(true)}
+                  className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  Şimdi Değil
+                </button>
+                <button
+                  type="button"
+                  onClick={() => void handleConnectDriveDirectly()}
+                  disabled={driveAutoConnecting}
+                  className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+                >
+                  {driveAutoConnecting ? 'Bağlanıyor...' : "Drive'a Bağlan"}
+                </button>
+              </div>
+            </div>
+          )}
           {showDriveUpdatePrompt && (
             <div className="mb-4 bg-white border border-teal-200 rounded-xl px-3.5 py-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-start sm:items-center gap-2.5 min-w-0">
@@ -750,12 +992,72 @@ export default function App() {
           transactions={transactions}
           hasPendingChanges={hasPendingDriveChanges}
           syncPrefs={driveSyncPrefs}
+          autoSyncRunning={autoSyncRunning}
+          autoSyncApproved={autoSyncApprovedForSession}
           initialConfirmSync={driveModalInitialConfirm}
-          onSyncSuccess={handleDriveSyncSuccess}
+          onSyncSuccess={(syncedAtIso) => handleDriveSyncSuccess(syncedAtIso)}
           onToggleAutoPrompt={handleToggleDriveAutoPrompt}
+          onToggleAutoSync={handleToggleDriveAutoSync}
           onOpenExcelImport={openExcelModal}
           onClose={() => setDriveModalOpen(false)}
         />
+      )}
+
+      {showAutoSyncConfirmDialog && (
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white w-full max-w-md rounded-xl border border-slate-200 p-5 space-y-4 shadow-xl">
+            <div className="flex items-start gap-3">
+              <div className="w-9 h-9 rounded-lg bg-teal-50 border border-teal-100 flex items-center justify-center shrink-0">
+                <HardDrive className="w-4 h-4 text-teal-700" />
+              </div>
+              <div className="space-y-1 min-w-0">
+                <h3 className="font-display text-base font-semibold text-slate-900">
+                  Otomatik Google Drive senkronizasyonu başlatılsın mı?
+                </h3>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Google Drive hesabınız bağlandı. Onayladığınızda{' '}
+                  <span className="font-semibold text-slate-900">{DRIVE_FOLDER_NAME}</span>{' '}
+                  klasöründeki aşağıdaki 2 dosya güncellenecek ve bu oturum boyunca yapacağınız
+                  değişikliklerde otomatik olarak güncel tutulacaktır:
+                </p>
+              </div>
+            </div>
+            <div className="bg-slate-50 border border-slate-200 rounded-lg p-3 space-y-1.5 text-xs text-slate-700">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-slate-900">{DRIVE_CSV_FILENAME}</span>
+                <span className="font-mono text-[11px] text-slate-500">
+                  {transactions.length} işlem
+                </span>
+              </div>
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-medium text-slate-900">{DRIVE_JSON_FILENAME}</span>
+                <span className="font-mono text-[11px] text-slate-500">
+                  {transactions.length} işlem · {colonies.length} canlı · {inventory.length}{' '}
+                  envanter
+                </span>
+              </div>
+            </div>
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setAutoSyncDismissedForSession(true)}
+                className="min-h-[40px] px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors"
+              >
+                Şimdi Değil
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setAutoSyncApprovedForSession(true);
+                  setAutoSyncDismissedForSession(false);
+                }}
+                className="min-h-[40px] px-4 py-2 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors"
+              >
+                Onayla ve Başlat
+              </button>
+            </div>
+          </div>
+        </div>
       )}
 
       {excelModalOpen && (

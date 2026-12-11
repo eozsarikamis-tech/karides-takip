@@ -4,11 +4,23 @@ export interface ReleaseUpdateItem {
   description: string;
 }
 
-export const APP_UPDATE_VERSION = '2026.12.11-2';
+export const APP_UPDATE_VERSION = '2026.12.11-3';
 export const APP_UPDATE_DATE_LABEL = '11 Ara 2026';
 
 export function getReleaseUpdates(canUseGoogleDrive: boolean): ReleaseUpdateItem[] {
+  const driveUpdate: ReleaseUpdateItem[] = canUseGoogleDrive
+    ? [
+        {
+          id: 'auto-drive-sync',
+          title: 'Otomatik Google Drive Bağlantısı & Senkronizasyon',
+          description:
+            'Uygulama açılışında Drive otomatik bağlanır; oturum onayıyla her işleminiz otomatik senkronize edilir.',
+        },
+      ]
+    : [];
+
   return [
+    ...driveUpdate,
     {
       id: 'hongsloi-icon',
       title: 'Gerçekçi ve Şeffaf Apistogramma hongsloi Simgesi',

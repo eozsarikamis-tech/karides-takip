@@ -86,9 +86,15 @@ onAuthStateChanged(auth, (user) => {
   }
 });
 
-// Standard Google login for the app (checks email whitelist without requesting Drive scope for secondary user)
-export async function signInWithGoogleApp(): Promise<{ user: User }> {
+// Standard Google login for the app (checks email whitelist; caches Drive token immediately for DRIVE_OWNER_EMAIL)
+export async function signInWithGoogleApp(): Promise<{
+  user: User;
+  driveAccessToken: string | null;
+}> {
   const provider = new GoogleAuthProvider();
+  for (const scope of WORKSPACE_SCOPES) {
+    provider.addScope(scope);
+  }
   provider.setCustomParameters({ prompt: 'select_account' });
 
   const result = await signInWithPopup(auth, provider);
@@ -97,11 +103,24 @@ export async function signInWithGoogleApp(): Promise<{ user: User }> {
     throw new UnauthorizedAccountError(UNAUTHORIZED_ACCESS_MESSAGE);
   }
 
-  return { user: result.user };
+  let driveAccessToken: string | null = null;
+  if (isDriveAuthorizedEmail(result.user.email)) {
+    const credential = GoogleAuthProvider.credentialFromResult(result);
+    driveAccessToken = credential?.accessToken ?? null;
+    if (driveAccessToken) {
+      setCachedDriveAccessToken(driveAccessToken);
+    }
+  } else {
+    setCachedDriveAccessToken(null);
+  }
+
+  return { user: result.user, driveAccessToken };
 }
 
 // Google Drive OAuth connection — strictly restricted to DRIVE_OWNER_EMAIL (eozsarikamis@gmail.com)
-export async function connectGoogleDriveAccount(): Promise<{
+export async function connectGoogleDriveAccount(options?: {
+  autoAttempt?: boolean;
+}): Promise<{
   user: User;
   accessToken: string | null;
 }> {
@@ -116,10 +135,16 @@ export async function connectGoogleDriveAccount(): Promise<{
   for (const scope of WORKSPACE_SCOPES) {
     provider.addScope(scope);
   }
-  provider.setCustomParameters({
-    prompt: 'consent select_account',
-    login_hint: DRIVE_OWNER_EMAIL,
-  });
+  provider.setCustomParameters(
+    options?.autoAttempt
+      ? {
+          login_hint: DRIVE_OWNER_EMAIL,
+        }
+      : {
+          prompt: 'select_account',
+          login_hint: DRIVE_OWNER_EMAIL,
+        }
+  );
 
   const result = await signInWithPopup(auth, provider);
 

@@ -47,9 +47,12 @@ interface DriveSyncModalProps {
   transactions: Transaction[];
   hasPendingChanges: boolean;
   syncPrefs: DriveSyncPrefs;
+  autoSyncRunning?: boolean;
+  autoSyncApproved?: boolean;
   initialConfirmSync?: boolean;
   onSyncSuccess: (syncedAtIso: string) => void;
   onToggleAutoPrompt: (enabled: boolean) => void;
+  onToggleAutoSync: (enabled: boolean) => void;
   onOpenExcelImport?: () => void;
   onClose: () => void;
 }
@@ -84,9 +87,12 @@ export function DriveSyncModal({
   transactions,
   hasPendingChanges,
   syncPrefs,
+  autoSyncRunning = false,
+  autoSyncApproved = false,
   initialConfirmSync = false,
   onSyncSuccess,
   onToggleAutoPrompt,
+  onToggleAutoSync,
   onOpenExcelImport,
   onClose,
 }: DriveSyncModalProps) {
@@ -375,10 +381,14 @@ export function DriveSyncModal({
                 <div className="flex items-start justify-between gap-3">
                   <div className="space-y-0.5 min-w-0">
                     <div className="text-sm font-semibold text-slate-900">
-                      {hasPendingChanges
+                      {autoSyncRunning
+                        ? 'Drive otomatik senkronize ediliyor...'
+                        : hasPendingChanges
                         ? 'Drive güncellemesi bekleniyor'
                         : syncPrefs.lastSyncedAt
-                        ? 'Drive dosyalarınız güncel'
+                        ? autoSyncApproved && syncPrefs.autoSyncEnabled
+                          ? 'Otomatik Drive senkronizasyonu aktif · Güncel'
+                          : 'Drive dosyalarınız güncel'
                         : 'İlk Drive yedeği hazır'}
                     </div>
                     <div className="text-xs text-slate-500">
@@ -438,23 +448,44 @@ export function DriveSyncModal({
                   )}
                 </div>
 
-                {/* Continuous sync prompt toggle */}
-                <label className="pt-2.5 border-t border-slate-100 flex items-center justify-between gap-3 cursor-pointer">
-                  <div className="min-w-0">
-                    <div className="text-xs font-medium text-slate-800">
-                      İşlem sonrası sürekli güncelleme uyarısı
+                {/* Automatic sync & prompt toggles */}
+                <div className="pt-2.5 border-t border-slate-100 space-y-2.5">
+                  <label className="flex items-center justify-between gap-3 cursor-pointer">
+                    <div className="min-w-0">
+                      <div className="text-xs font-medium text-slate-800">
+                        Otomatik Google Drive senkronizasyonu
+                      </div>
+                      <div className="text-[11px] text-slate-500">
+                        Uygulama açılışında Drive&apos;a otomatik bağlanır ve oturum onayından sonra
+                        her işlemde dosyaları otomatik güncel tutar.
+                      </div>
                     </div>
-                    <div className="text-[11px] text-slate-500">
-                      Yeni alış, satış veya düzenleme yaptığınızda tek dokunuşla Drive güncelleme onayı gösterir.
-                    </div>
-                  </div>
-                  <input
-                    type="checkbox"
-                    checked={syncPrefs.autoPromptEnabled}
-                    onChange={(e) => onToggleAutoPrompt(e.target.checked)}
-                    className="w-4 h-4 accent-teal-700 rounded shrink-0"
-                  />
-                </label>
+                    <input
+                      type="checkbox"
+                      checked={syncPrefs.autoSyncEnabled}
+                      onChange={(e) => onToggleAutoSync(e.target.checked)}
+                      className="w-4 h-4 accent-teal-700 rounded shrink-0"
+                    />
+                  </label>
+                  {!syncPrefs.autoSyncEnabled && (
+                    <label className="flex items-center justify-between gap-3 cursor-pointer">
+                      <div className="min-w-0">
+                        <div className="text-xs font-medium text-slate-800">
+                          İşlem sonrası manuel güncelleme uyarısı
+                        </div>
+                        <div className="text-[11px] text-slate-500">
+                          Yeni alış, satış veya düzenleme yaptığınızda güncelleme hatırlatıcısı gösterir.
+                        </div>
+                      </div>
+                      <input
+                        type="checkbox"
+                        checked={syncPrefs.autoPromptEnabled}
+                        onChange={(e) => onToggleAutoPrompt(e.target.checked)}
+                        className="w-4 h-4 accent-teal-700 rounded shrink-0"
+                      />
+                    </label>
+                  )}
+                </div>
               </div>
 
               {/* Files in Google Drive / KaridesHane */}
