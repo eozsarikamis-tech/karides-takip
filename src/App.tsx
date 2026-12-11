@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { onAuthStateChanged, type User } from 'firebase/auth';
-import { onSnapshot, query, where } from 'firebase/firestore';
+import { limit, onSnapshot, query } from 'firebase/firestore';
 import {
   auth,
   handleFirestoreError,
+  isDriveAuthorizedEmail,
+  isEmailAuthorized,
   OperationType,
   signOutHatchery,
   subscribeDriveAccessToken,
+  UNAUTHORIZED_ACCESS_MESSAGE,
 } from './lib/firebase';
 import {
   getColoniesCollection,
@@ -93,6 +96,7 @@ const NAV_ITEMS: Array<{
 export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
 
   const [section, setSection] = useState<NavSection>('overview');
   const [financeTab, setFinanceTab] = useState<FinanceTab>('summary');
@@ -126,10 +130,36 @@ export default function App() {
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser && !isEmailAuthorized(firebaseUser.email)) {
+        setUser(null);
+        setAuthReady(true);
+        setAuthError(UNAUTHORIZED_ACCESS_MESSAGE);
+        setProfile(null);
+        setColonies([]);
+        setInventory([]);
+        setTransactions([]);
+        setDataLoading(false);
+        setDriveModalOpen(false);
+        setExcelModalOpen(false);
+        setDismissedSyncHash(null);
+        void signOutHatchery();
+        return;
+      }
+
       setUser(firebaseUser);
       setAuthReady(true);
       if (firebaseUser) {
-        setDriveSyncPrefs(loadDriveSyncPrefs(firebaseUser.uid));
+        setAuthError(null);
+        if (isDriveAuthorizedEmail(firebaseUser.email)) {
+          setDriveSyncPrefs(loadDriveSyncPrefs(firebaseUser.uid));
+        } else {
+          setDriveModalOpen(false);
+          setDriveSyncPrefs({
+            lastSyncedHash: null,
+            lastSyncedAt: null,
+            autoPromptEnabled: false,
+          });
+        }
       } else {
         setProfile(null);
         setColonies([]);
@@ -145,7 +175,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!authReady || !user) return;
+    if (!authReady || !user || !isEmailAuthorized(user.email)) return;
     setDataLoading(true);
     let loadedFlags = { colonies: false, inv: false, txs: false };
     const markLoaded = (key: keyof typeof loadedFlags) => {
@@ -168,7 +198,7 @@ export default function App() {
     );
 
     const unsubColonies = onSnapshot(
-      query(getColoniesCollection(), where('userId', '==', user.uid)),
+      query(getColoniesCollection(), limit(1000)),
       (snap) => {
         setColonies(snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Colony, 'id'>) })));
         markLoaded('colonies');
@@ -177,7 +207,7 @@ export default function App() {
     );
 
     const unsubInv = onSnapshot(
-      query(getInventoryCollection(), where('userId', '==', user.uid)),
+      query(getInventoryCollection(), limit(1000)),
       (snap) => {
         setInventory(
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<InventoryItem, 'id'>) }))
@@ -188,7 +218,7 @@ export default function App() {
     );
 
     const unsubTxs = onSnapshot(
-      query(getTransactionsCollection(), where('userId', '==', user.uid)),
+      query(getTransactionsCollection(), limit(3000)),
       (snap) => {
         setTransactions(
           snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<Transaction, 'id'>) }))
@@ -206,7 +236,8 @@ export default function App() {
     };
   }, [authReady, user]);
 
-  const hatcheryName = profile?.hatcheryName || user?.displayName || 'KaridesHane';
+  const canUseGoogleDrive = isDriveAuthorizedEmail(user?.email);
+  const hatcheryName = profile?.hatcheryName || 'KaridesHane';
 
   const currentDataHash = useMemo(
     () => computeHatcheryDataFingerprint(hatcheryName, transactions, colonies, inventory),
@@ -215,9 +246,13 @@ export default function App() {
 
   const hasAnyRecords = transactions.length > 0 || colonies.length > 0 || inventory.length > 0;
   const hasPendingDriveChanges =
-    !dataLoading && hasAnyRecords && driveSyncPrefs.lastSyncedHash !== currentDataHash;
+    canUseGoogleDrive &&
+    !dataLoading &&
+    hasAnyRecords &&
+    driveSyncPrefs.lastSyncedHash !== currentDataHash;
 
   const showDriveUpdatePrompt =
+    canUseGoogleDrive &&
     Boolean(user) &&
     driveSyncPrefs.autoPromptEnabled &&
     hasPendingDriveChanges &&
@@ -225,6 +260,7 @@ export default function App() {
     (Boolean(driveToken) || Boolean(driveSyncPrefs.lastSyncedAt));
 
   const openDriveModal = (initialConfirm = false) => {
+    if (!canUseGoogleDrive) return;
     setDriveModalInitialConfirm(initialConfirm);
     setDriveModalOpen(true);
     setMobileMenuOpen(false);
@@ -267,7 +303,7 @@ export default function App() {
   }
 
   if (!user) {
-    return <AuthScreen />;
+    return <AuthScreen initialError={authError} />;
   }
 
   const activeNav = NAV_ITEMS.find((i) => i.id === section) ?? NAV_ITEMS[0];
@@ -346,19 +382,21 @@ export default function App() {
         </nav>
 
         <div className="p-4 border-t border-slate-200 space-y-2.5">
-          <button
-            type="button"
-            onClick={() => openDriveModal(false)}
-            className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <span className="inline-flex items-center gap-2 min-w-0">
-              <HardDrive className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-              <span className="truncate">Google Drive</span>
-            </span>
-            {hasPendingDriveChanges && (
-              <span className="text-[11px] font-semibold text-teal-700 shrink-0">Güncelle</span>
-            )}
-          </button>
+          {canUseGoogleDrive && (
+            <button
+              type="button"
+              onClick={() => openDriveModal(false)}
+              className="w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium text-slate-700 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg transition-colors whitespace-nowrap"
+            >
+              <span className="inline-flex items-center gap-2 min-w-0">
+                <HardDrive className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+                <span className="truncate">Google Drive</span>
+              </span>
+              {hasPendingDriveChanges && (
+                <span className="text-[11px] font-semibold text-teal-700 shrink-0">Güncelle</span>
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={openExcelModal}
@@ -438,19 +476,21 @@ export default function App() {
               })}
             </nav>
             <div className="p-4 border-t border-slate-200 space-y-3">
-              <button
-                type="button"
-                onClick={() => openDriveModal(false)}
-                className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium text-slate-800 bg-slate-50 active:bg-slate-100 border border-slate-200 rounded-xl"
-              >
-                <span className="inline-flex items-center gap-2.5">
-                  <HardDrive className="w-4 h-4 text-teal-700" />
-                  <span>Google Drive</span>
-                </span>
-                {hasPendingDriveChanges && (
-                  <span className="text-[11px] font-semibold text-teal-700">Güncelle</span>
-                )}
-              </button>
+              {canUseGoogleDrive && (
+                <button
+                  type="button"
+                  onClick={() => openDriveModal(false)}
+                  className="w-full min-h-[44px] flex items-center justify-between gap-2 px-3.5 py-2.5 text-xs font-medium text-slate-800 bg-slate-50 active:bg-slate-100 border border-slate-200 rounded-xl"
+                >
+                  <span className="inline-flex items-center gap-2.5">
+                    <HardDrive className="w-4 h-4 text-teal-700" />
+                    <span>Google Drive</span>
+                  </span>
+                  {hasPendingDriveChanges && (
+                    <span className="text-[11px] font-semibold text-teal-700">Güncelle</span>
+                  )}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={openExcelModal}
@@ -504,19 +544,21 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={() => openDriveModal(false)}
-              aria-label="Google Drive entegrasyonu"
-              title="Google Drive"
-              className={`lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
-                hasPendingDriveChanges
-                  ? 'border-teal-300 bg-teal-50 text-teal-800'
-                  : 'border-slate-200 bg-white text-slate-600 active:bg-slate-100'
-              }`}
-            >
-              <HardDrive className="w-4 h-4" />
-            </button>
+            {canUseGoogleDrive && (
+              <button
+                type="button"
+                onClick={() => openDriveModal(false)}
+                aria-label="Google Drive entegrasyonu"
+                title="Google Drive"
+                className={`lg:hidden min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                  hasPendingDriveChanges
+                    ? 'border-teal-300 bg-teal-50 text-teal-800'
+                    : 'border-slate-200 bg-white text-slate-600 active:bg-slate-100'
+                }`}
+              >
+                <HardDrive className="w-4 h-4" />
+              </button>
+            )}
 
             {section === 'overview' ? (
               <>
@@ -694,7 +736,7 @@ export default function App() {
         />
       )}
 
-      {driveModalOpen && (
+      {canUseGoogleDrive && driveModalOpen && (
         <DriveSyncModal
           uid={user.uid}
           hatcheryName={hatcheryName}

@@ -13,7 +13,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react';
-import { signInWithGoogleWorkspace } from '../lib/firebase';
+import { connectGoogleDriveAccount } from '../lib/firebase';
 import { createTransaction } from '../services/hatcheryService';
 import {
   DRIVE_CSV_FILENAME,
@@ -132,14 +132,18 @@ export function DriveSyncModal({
     setError(null);
     setNotice(null);
     try {
-      const result = await signInWithGoogleWorkspace({ forceConsent: true });
+      const result = await connectGoogleDriveAccount();
       if (!result.accessToken) {
         setError('Google Drive erişim izni alınamadı. Lütfen tekrar deneyin.');
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (!msg.includes('popup-closed-by-user')) {
-        setError('Google Drive bağlantısı kurulamadı. Açılır pencere iznini kontrol edip tekrar deneyin.');
+        setError(
+          msg && msg.includes('Google Drive')
+            ? msg
+            : 'Google Drive bağlantısı kurulamadı. Açılır pencere iznini kontrol edip tekrar deneyin.'
+        );
       }
     } finally {
       setConnecting(false);

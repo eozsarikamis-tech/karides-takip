@@ -17,6 +17,32 @@ const firestoreDatabaseId =
 export const db = getFirestore(app, firestoreDatabaseId);
 export const auth = getAuth(app);
 
+export const DRIVE_OWNER_EMAIL = 'eozsarikamis@gmail.com';
+export const AUTHORIZED_EMAILS = [
+  'eozsarikamis@gmail.com',
+  'adkaridesyuvasi@gmail.com',
+] as const;
+
+export const UNAUTHORIZED_ACCESS_MESSAGE =
+  'Bu uygulamaya erişim yetkiniz bulunmamaktadır.';
+
+export function isEmailAuthorized(email?: string | null): boolean {
+  if (!email) return false;
+  return (AUTHORIZED_EMAILS as readonly string[]).includes(email.trim().toLowerCase());
+}
+
+export function isDriveAuthorizedEmail(email?: string | null): boolean {
+  if (!email) return false;
+  return email.trim().toLowerCase() === DRIVE_OWNER_EMAIL;
+}
+
+export class UnauthorizedAccountError extends Error {
+  constructor(message = UNAUTHORIZED_ACCESS_MESSAGE) {
+    super(message);
+    this.name = 'UnauthorizedAccountError';
+  }
+}
+
 export const WORKSPACE_SCOPES = ['https://www.googleapis.com/auth/drive.file'] as const;
 
 export const googleProvider = new GoogleAuthProvider();
@@ -53,27 +79,62 @@ export function clearDriveAccessToken(): void {
   setCachedDriveAccessToken(null);
 }
 
-// Clear cached access token automatically when user signs out
+// Clear cached Drive access token automatically on sign-out or for non-Drive accounts
 onAuthStateChanged(auth, (user) => {
-  if (!user) {
+  if (!user || !isDriveAuthorizedEmail(user.email)) {
     setCachedDriveAccessToken(null);
   }
 });
 
-export async function signInWithGoogleWorkspace(options?: {
-  forceConsent?: boolean;
-}): Promise<{ user: User; accessToken: string | null }> {
+// Standard Google login for the app (checks email whitelist without requesting Drive scope for secondary user)
+export async function signInWithGoogleApp(): Promise<{ user: User }> {
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({ prompt: 'select_account' });
+
+  const result = await signInWithPopup(auth, provider);
+  if (!isEmailAuthorized(result.user.email)) {
+    await signOutHatchery();
+    throw new UnauthorizedAccountError(UNAUTHORIZED_ACCESS_MESSAGE);
+  }
+
+  return { user: result.user };
+}
+
+// Google Drive OAuth connection — strictly restricted to DRIVE_OWNER_EMAIL (eozsarikamis@gmail.com)
+export async function connectGoogleDriveAccount(): Promise<{
+  user: User;
+  accessToken: string | null;
+}> {
+  if (auth.currentUser && !isDriveAuthorizedEmail(auth.currentUser.email)) {
+    setCachedDriveAccessToken(null);
+    throw new Error(
+      `Google Drive yedekleme özelliği yalnızca ${DRIVE_OWNER_EMAIL} hesabı için aktiftir.`
+    );
+  }
+
   const provider = new GoogleAuthProvider();
   for (const scope of WORKSPACE_SCOPES) {
     provider.addScope(scope);
   }
-  if (options?.forceConsent) {
-    provider.setCustomParameters({ prompt: 'consent select_account' });
-  } else {
-    provider.setCustomParameters({ prompt: 'select_account' });
-  }
+  provider.setCustomParameters({
+    prompt: 'consent select_account',
+    login_hint: DRIVE_OWNER_EMAIL,
+  });
 
   const result = await signInWithPopup(auth, provider);
+
+  if (!isEmailAuthorized(result.user.email)) {
+    await signOutHatchery();
+    throw new UnauthorizedAccountError(UNAUTHORIZED_ACCESS_MESSAGE);
+  }
+
+  if (!isDriveAuthorizedEmail(result.user.email)) {
+    setCachedDriveAccessToken(null);
+    throw new Error(
+      `Google Drive yedekleme özelliği yalnızca ${DRIVE_OWNER_EMAIL} hesabı için aktiftir.`
+    );
+  }
+
   const credential = GoogleAuthProvider.credentialFromResult(result);
   const accessToken = credential?.accessToken ?? null;
   if (accessToken) {

@@ -16,6 +16,16 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    // Strict two-user verified email whitelist for shared hatchery workspace
+    function isAuthorizedUser() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() in [
+          'eozsarikamis@gmail.com',
+          'adkaridesyuvasi@gmail.com'
+        ];
+    }
+
     function isValidId(id) {
       return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
@@ -33,7 +43,7 @@ service cloud.firestore {
     }
 
     function isOwnerUid(uid) {
-      return isSignedIn() && request.auth.uid == uid;
+      return isAuthorizedUser() && request.auth.uid == uid;
     }
 
     function isValidUserProfile(data) {
@@ -67,7 +77,6 @@ service cloud.firestore {
         'notes', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.userId)
-      && data.userId == request.auth.uid
       && (!('tankCode' in data) || (data.tankCode is string && data.tankCode.size() <= 24))
       && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
       && data.genus is string && data.genus.size() >= 1 && data.genus.size() <= 40
@@ -101,7 +110,6 @@ service cloud.firestore {
         'status', 'notes', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.userId)
-      && data.userId == request.auth.uid
       && isValidId(data.colonyId)
       && data.colonyName is string && data.colonyName.size() >= 1 && data.colonyName.size() <= 80
       && data.genus is string && data.genus.size() <= 20 && data.genus in ['Caridina', 'Neocaridina']
@@ -128,7 +136,6 @@ service cloud.firestore {
         'condition', 'notes', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.userId)
-      && data.userId == request.auth.uid
       && data.itemType is string && data.itemType.size() <= 20 && data.itemType in ['sarf', 'demirbas']
       && data.category is string && data.category.size() >= 1 && data.category.size() <= 40
       && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
@@ -157,7 +164,6 @@ service cloud.firestore {
         'notes', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.userId)
-      && data.userId == request.auth.uid
       && data.txType is string && data.txType.size() <= 30 && data.txType in [
         'sale_livestock', 'sale_consumable', 'buy_livestock', 'buy_consumable', 'buy_equipment', 'operating_expense'
       ]
@@ -187,22 +193,21 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
-    function ownsColony(colonyId) {
-      return exists(/databases/$(database)/documents/colonies/$(colonyId))
-        && get(/databases/$(database)/documents/colonies/$(colonyId)).data.userId == request.auth.uid;
+    function colonyExists(colonyId) {
+      return exists(/databases/$(database)/documents/colonies/$(colonyId));
     }
 
-    // 1. Users profile (PII-isolated, owner-only)
+    // 1. Users profile (PII-isolated, strictly whitelisted owner-only)
     match /users/{userId} {
       allow get: if isValidId(userId) && isOwnerUid(userId);
       allow list: if false;
-      allow create: if isVerified()
+      allow create: if isAuthorizedUser()
         && isValidId(userId)
         && request.auth.uid == userId
         && isValidUserProfile(incoming())
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isAuthorizedUser()
         && isValidId(userId)
         && isOwnerUid(userId)
         && isValidUserProfile(incoming())
@@ -215,18 +220,18 @@ service cloud.firestore {
       allow delete: if false;
     }
 
-    // 2. Colonies (Caridina & Neocaridina tanks)
+    // 2. Colonies (Shared hatchery workspace for the 2 whitelisted verified users)
     match /colonies/{colonyId} {
-      allow get: if isValidId(colonyId) && isOwnerUid(existing().userId);
-      allow list: if isSignedIn() && existing().userId == request.auth.uid;
-      allow create: if isVerified()
+      allow get: if isValidId(colonyId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isAuthorizedUser()
         && isValidId(colonyId)
         && isValidColony(incoming())
+        && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isAuthorizedUser()
         && isValidId(colonyId)
-        && isOwnerUid(existing().userId)
         && isValidColony(incoming())
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
@@ -245,22 +250,22 @@ service cloud.firestore {
             'notes', 'updatedAt'
           ])
         );
-      allow delete: if isVerified() && isValidId(colonyId) && isOwnerUid(existing().userId);
+      allow delete: if isAuthorizedUser() && isValidId(colonyId);
     }
 
-    // 3. Breeding Logs (Efficiency & fry survival records)
+    // 3. Breeding Logs (Shared hatchery workspace)
     match /breedingLogs/{logId} {
-      allow get: if isValidId(logId) && isOwnerUid(existing().userId);
-      allow list: if isSignedIn() && existing().userId == request.auth.uid;
-      allow create: if isVerified()
+      allow get: if isValidId(logId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isAuthorizedUser()
         && isValidId(logId)
         && isValidBreedingLog(incoming())
+        && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && ownsColony(incoming().colonyId);
-      allow update: if isVerified()
+        && colonyExists(incoming().colonyId);
+      allow update: if isAuthorizedUser()
         && isValidId(logId)
-        && isOwnerUid(existing().userId)
         && isValidBreedingLog(incoming())
         && existing().status != 'completed'
         && incoming().userId == existing().userId
@@ -278,21 +283,21 @@ service cloud.firestore {
             'survivedCount', 'lossCount', 'status', 'notes', 'updatedAt'
           ])
         );
-      allow delete: if isVerified() && isValidId(logId) && isOwnerUid(existing().userId);
+      allow delete: if isAuthorizedUser() && isValidId(logId);
     }
 
-    // 4. Inventory Items (Consumables / sarf & Equipment / demirbas)
+    // 4. Inventory Items (Shared consumables / sarf & equipment / demirbas)
     match /inventoryItems/{itemId} {
-      allow get: if isValidId(itemId) && isOwnerUid(existing().userId);
-      allow list: if isSignedIn() && existing().userId == request.auth.uid;
-      allow create: if isVerified()
+      allow get: if isValidId(itemId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isAuthorizedUser()
         && isValidId(itemId)
         && isValidInventoryItem(incoming())
+        && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerified()
+      allow update: if isAuthorizedUser()
         && isValidId(itemId)
-        && isOwnerUid(existing().userId)
         && isValidInventoryItem(incoming())
         && incoming().userId == existing().userId
         && incoming().itemType == existing().itemType
@@ -309,34 +314,34 @@ service cloud.firestore {
             'unitCost', 'purchaseDate', 'lifespanMonths', 'condition', 'notes', 'updatedAt'
           ])
         );
-      allow delete: if isVerified() && isValidId(itemId) && isOwnerUid(existing().userId);
+      allow delete: if isAuthorizedUser() && isValidId(itemId);
     }
 
-    // 5. Financial Transactions (Purchases, Sales, Operating Expenses)
+    // 5. Financial Transactions (Shared purchases, sales, operating expenses)
     match /transactions/{txId} {
-      allow get: if isValidId(txId) && isOwnerUid(existing().userId);
-      allow list: if isSignedIn() && existing().userId == request.auth.uid;
-      allow create: if isVerified()
+      allow get: if isValidId(txId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isAuthorizedUser()
         && isValidId(txId)
         && isValidTransaction(incoming())
+        && incoming().userId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (incoming().colonyId == '' || ownsColony(incoming().colonyId));
-      allow update: if isVerified()
+        && (incoming().colonyId == '' || colonyExists(incoming().colonyId));
+      allow update: if isAuthorizedUser()
         && isValidId(txId)
-        && isOwnerUid(existing().userId)
         && isValidTransaction(incoming())
         && incoming().userId == existing().userId
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (incoming().colonyId == '' || incoming().colonyId == existing().colonyId || ownsColony(incoming().colonyId))
+        && (incoming().colonyId == '' || incoming().colonyId == existing().colonyId || colonyExists(incoming().colonyId))
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'txType', 'direction', 'date', 'colonyId', 'itemLabel', 'genus',
           'quantity', 'unitPrice', 'totalAmount', 'counterparty',
           'shippingMethod', 'shippingCost', 'packagingCost', 'shippingFeeCollected',
           'notes', 'updatedAt'
         ]);
-      allow delete: if isVerified() && isValidId(txId) && isOwnerUid(existing().userId);
+      allow delete: if isAuthorizedUser() && isValidId(txId);
     }
   }
 }

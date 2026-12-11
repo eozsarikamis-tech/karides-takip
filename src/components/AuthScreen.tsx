@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { signInWithGoogleWorkspace } from '../lib/firebase';
+import { useEffect, useState } from 'react';
+import { signInWithGoogleApp, UnauthorizedAccountError } from '../lib/firebase';
 import { PWAInstallButton } from './PWAInstallButton';
 
 const HERO_IMG = '/src/assets/images/shrimp_caridina_hero_1795797004103.jpg';
@@ -35,21 +35,35 @@ export function GoogleLogoSvg({ className = 'w-5 h-5 shrink-0' }: { className?: 
   );
 }
 
-export function AuthScreen() {
+interface AuthScreenProps {
+  initialError?: string | null;
+}
+
+export function AuthScreen({ initialError = null }: AuthScreenProps) {
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError);
   const [heroError, setHeroError] = useState(false);
   const [accentError, setAccentError] = useState(false);
+
+  useEffect(() => {
+    if (initialError) {
+      setError(initialError);
+    }
+  }, [initialError]);
 
   const handleGoogleSignIn = async () => {
     setLoading(true);
     setError(null);
     try {
-      await signInWithGoogleWorkspace();
+      await signInWithGoogleApp();
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Giriş yapılamadı.';
-      if (!msg.includes('popup-closed-by-user')) {
-        setError('Google oturumu açılamadı. Tarayıcı açılır pencere iznini kontrol edip tekrar deneyin.');
+      if (err instanceof UnauthorizedAccountError) {
+        setError(err.message);
+      } else {
+        const msg = err instanceof Error ? err.message : 'Giriş yapılamadı.';
+        if (!msg.includes('popup-closed-by-user')) {
+          setError('Google oturumu açılamadı. Tarayıcı açılır pencere iznini kontrol edip tekrar deneyin.');
+        }
       }
     } finally {
       setLoading(false);
@@ -81,7 +95,7 @@ export function AuthScreen() {
             </h1>
             <p className="text-sm text-slate-600 leading-relaxed">
               Tüm canlı gruplarınızı, sarf ve demirbaş envanterinizi, aylık kârınızı ve alış-satış
-              bilançonuzu takip edin; işlemlerinizi Google Drive ile güncel tutun.
+              bilançonuzu ortak çalışma alanında takip edin.
             </p>
           </div>
 
@@ -95,8 +109,8 @@ export function AuthScreen() {
               <span className="text-xs text-slate-500 text-right">Canlı · Sarf Malzeme · Demirbaş</span>
             </div>
             <div className="py-3 flex items-baseline justify-between gap-4">
-              <span className="font-medium text-slate-900 shrink-0">Aylık Kâr & Drive Yedeği</span>
-              <span className="text-xs text-slate-500 text-right">Aylık Kâr · P&L · Google Drive</span>
+              <span className="font-medium text-slate-900 shrink-0">Aylık Kâr &amp; Finans</span>
+              <span className="text-xs text-slate-500 text-right">Aylık Kâr · Canlı &amp; Sarf Satışı · P&amp;L</span>
             </div>
           </div>
 
@@ -111,9 +125,16 @@ export function AuthScreen() {
               <span>{loading ? 'Oturum açılıyor...' : 'Google ile Giriş Yap'}</span>
             </button>
             <PWAInstallButton variant="auth" />
-            {error && <p className="text-xs text-rose-700">{error}</p>}
+            {error && (
+              <div
+                role="alert"
+                className="p-3 bg-rose-50 border border-rose-200 rounded-lg text-xs font-medium text-rose-800"
+              >
+                {error}
+              </div>
+            )}
             <p className="text-xs text-slate-500">
-              Tüm koloni ve finans kayıtlarınız hesabınıza özel saklanır; izninizle Google Drive&apos;da da güncel tutulabilir.
+              Bu uygulama yalnızca yetkili üretimhane hesaplarının erişimine açıktır.
             </p>
           </div>
         </div>
