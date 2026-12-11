@@ -21,8 +21,6 @@
     </linearGradient>
   </defs>
 
-  <rect width="512" height="512" rx="112" fill="url(#bg)" />
-
   <!-- Tail fin -->
   <path d="M168 258 L92 198 C82 238 82 278 92 318 Z" fill="url(#tailGrad)" />
   <path d="M168 258 L112 222 C106 246 106 270 112 294 Z" fill="#dc2626" opacity="0.6" />

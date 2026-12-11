@@ -26,7 +26,7 @@ export function PWAInstallButton({ variant = 'sidebar', onAction }: PWAInstallBu
           <img
             src="/pwa-192x192.png"
             alt="KaridesHane uygulama ikonu"
-            className="w-9 h-9 rounded-lg shrink-0 border border-slate-200"
+            className="w-10 h-10 object-contain shrink-0"
           />
           <div className="min-w-0">
             <div className="text-xs font-semibold text-slate-900 truncate">
@@ -92,7 +92,7 @@ export function PWAInstallButton({ variant = 'sidebar', onAction }: PWAInstallBu
                 <img
                   src="/pwa-192x192.png"
                   alt="KaridesHane uygulama ikonu"
-                  className="w-11 h-11 rounded-xl border border-slate-200 shrink-0"
+                  className="w-12 h-12 object-contain shrink-0"
                 />
                 <div className="min-w-0">
                   <h3 className="font-display text-base font-semibold text-slate-900">

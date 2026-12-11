@@ -78,7 +78,7 @@ export function AuthScreen({ initialError = null }: AuthScreenProps) {
           <img
             src="/pwa-192x192.png"
             alt="KaridesHane"
-            className="w-7 h-7 rounded-lg shrink-0"
+            className="w-9 h-9 object-contain shrink-0"
           />
           <span className="font-display text-xl font-bold tracking-tight text-slate-900">
             KaridesHane

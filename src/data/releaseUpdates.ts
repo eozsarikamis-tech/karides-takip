@@ -4,15 +4,15 @@ export interface ReleaseUpdateItem {
   description: string;
 }
 
-export const APP_UPDATE_VERSION = '2026.12.11-1';
+export const APP_UPDATE_VERSION = '2026.12.11-2';
 export const APP_UPDATE_DATE_LABEL = '11 Ara 2026';
 
 export function getReleaseUpdates(canUseGoogleDrive: boolean): ReleaseUpdateItem[] {
   return [
     {
       id: 'hongsloi-icon',
-      title: 'Yeni Apistogramma hongsloi Simgesi',
-      description: 'Uygulama, tarayıcı sekmesi ve ana ekran simgesi güncellendi.',
+      title: 'Gerçekçi ve Şeffaf Apistogramma hongsloi Simgesi',
+      description: 'Uygulama, sekme ve ana ekran simgesi şeffaf arka planlı gerçekçi tasarımla yenilendi.',
     },
     {
       id: 'net-unit-cost-all',

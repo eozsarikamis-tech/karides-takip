@@ -346,7 +346,7 @@ export default function App() {
           <img
             src="/pwa-192x192.png"
             alt="KaridesHane"
-            className="w-6 h-6 rounded-md shrink-0"
+            className="w-8 h-8 object-contain shrink-0"
           />
           <span className="font-display text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap">
             KaridesHane
@@ -437,7 +437,7 @@ export default function App() {
                 <img
                   src="/pwa-192x192.png"
                   alt="KaridesHane"
-                  className="w-6 h-6 rounded-md shrink-0"
+                  className="w-8 h-8 object-contain shrink-0"
                 />
                 <span className="font-display text-lg font-bold text-slate-900">KaridesHane</span>
               </div>
