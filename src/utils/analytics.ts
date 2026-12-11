@@ -65,6 +65,191 @@ export function getAllSpeciesGroups(colonies: Colony[]): string[] {
   return [...DEFAULT_SPECIES_GROUPS, ...Array.from(custom).sort((a, b) => a.localeCompare(b, 'tr'))];
 }
 
+export interface UnitCostMetrics {
+  totalBuyAmount: number;
+  totalSaleAmount: number;
+  netRemainingCost: number;
+  rawUnitCost: number;
+  effectiveUnitCost: number;
+  displayAmount: number;
+  status: 'profit' | 'cost' | 'neutral';
+}
+
+export type ColonyCostMetrics = UnitCostMetrics;
+
+export function computeNetUnitCostMetrics(
+  totalBuyAmount: number,
+  totalSaleAmount: number,
+  currentStock: number
+): UnitCostMetrics {
+  const safeBuy = Number(Math.max(0, totalBuyAmount || 0).toFixed(2));
+  const safeSale = Number(Math.max(0, totalSaleAmount || 0).toFixed(2));
+  const netRemainingCost = Number((safeBuy - safeSale).toFixed(2));
+  const safeStock = Math.max(0, currentStock || 0);
+
+  if (safeStock <= 0) {
+    return {
+      totalBuyAmount: safeBuy,
+      totalSaleAmount: safeSale,
+      netRemainingCost,
+      rawUnitCost: 0,
+      effectiveUnitCost: 0,
+      displayAmount: 0,
+      status: 'neutral',
+    };
+  }
+
+  const rawUnitCost = Number((netRemainingCost / safeStock).toFixed(2));
+  const effectiveUnitCost = rawUnitCost > 0 ? rawUnitCost : 0;
+  const displayAmount = Number(Math.abs(rawUnitCost).toFixed(2));
+  const status: UnitCostMetrics['status'] =
+    rawUnitCost < 0 ? 'profit' : rawUnitCost > 0 ? 'cost' : 'neutral';
+
+  return {
+    totalBuyAmount: safeBuy,
+    totalSaleAmount: safeSale,
+    netRemainingCost,
+    rawUnitCost,
+    effectiveUnitCost,
+    displayAmount,
+    status,
+  };
+}
+
+export function formatUnitCost(metrics: UnitCostMetrics): string {
+  const formatted = formatNumber(
+    metrics.displayAmount,
+    metrics.displayAmount % 1 === 0 ? 0 : 2
+  );
+  if (metrics.status === 'profit') {
+    return `+₺${formatted}`;
+  }
+  return `₺${formatted}`;
+}
+
+export const formatColonyUnitCost = formatUnitCost;
+
+export function getColonyCostMetrics(
+  col: Pick<Colony, 'id' | 'name' | 'initialCount' | 'currentCount' | 'avgBuyPrice' | 'avgUnitCost'>,
+  transactions: Transaction[] = []
+): UnitCostMetrics {
+  const normColName = normalizeMatchText(col.name);
+  let txBuyTotal = 0;
+  let totalSaleAmount = 0;
+
+  for (const tx of transactions) {
+    const matchesById = Boolean(tx.colonyId) && tx.colonyId === col.id;
+    const matchesByName =
+      !tx.colonyId && Boolean(normColName) && normalizeMatchText(tx.itemLabel) === normColName;
+    if (!matchesById && !matchesByName) continue;
+
+    if (tx.txType === 'buy_livestock') {
+      txBuyTotal += Math.max(0, tx.totalAmount || 0);
+    } else if (tx.txType === 'sale_livestock') {
+      totalSaleAmount += Math.max(0, tx.totalAmount || 0);
+    }
+  }
+
+  const colonyBuyBaseline = Number(
+    (Math.max(0, col.initialCount || 0) * Math.max(0, col.avgBuyPrice || 0)).toFixed(2)
+  );
+  const totalBuyAmount =
+    colonyBuyBaseline > 0 ? colonyBuyBaseline : Number(txBuyTotal.toFixed(2));
+
+  return computeNetUnitCostMetrics(totalBuyAmount, totalSaleAmount, col.currentCount);
+}
+
+export function getInventoryItemCostMetrics(
+  item: InventoryItem,
+  transactions: Transaction[] = [],
+  allInventory: InventoryItem[] = [item]
+): UnitCostMetrics {
+  const sarfItems = allInventory.filter((i) => i.itemType === 'sarf');
+  const normItemName = normalizeMatchText(item.name);
+
+  let txBuyTotal = 0;
+  let txSaleTotal = 0;
+  let txSaleQty = 0;
+
+  for (const tx of transactions) {
+    if (item.itemType === 'sarf') {
+      if (tx.txType !== 'buy_consumable' && tx.txType !== 'sale_consumable') continue;
+      const matched = matchSarfItem(tx.itemLabel, sarfItems);
+      if (!matched || matched.id !== item.id) continue;
+      if (tx.txType === 'buy_consumable') {
+        txBuyTotal += Math.max(0, tx.totalAmount || 0);
+      } else {
+        txSaleTotal += Math.max(0, tx.totalAmount || 0);
+        txSaleQty += Math.max(0, tx.quantity || 0);
+      }
+    } else {
+      if (tx.txType !== 'buy_equipment') continue;
+      if (normalizeMatchText(tx.itemLabel) !== normItemName) continue;
+      txBuyTotal += Math.max(0, tx.totalAmount || 0);
+    }
+  }
+
+  const totalBuyAmount =
+    txBuyTotal > 0
+      ? txBuyTotal
+      : Number(((Math.max(0, item.quantity || 0) + txSaleQty) * Math.max(0, item.unitCost || 0)).toFixed(2));
+
+  return computeNetUnitCostMetrics(totalBuyAmount, txSaleTotal, item.quantity);
+}
+
+export function getColonyUnitCost(
+  col: Pick<Colony, 'id' | 'name' | 'initialCount' | 'currentCount' | 'avgBuyPrice' | 'avgUnitCost'>,
+  transactions?: Transaction[]
+): number {
+  if (transactions) {
+    return getColonyCostMetrics(col, transactions).effectiveUnitCost;
+  }
+  if (col.currentCount <= 0) return 0;
+  if (typeof col.avgUnitCost === 'number' && Number.isFinite(col.avgUnitCost) && col.avgUnitCost >= 0) {
+    return Number(col.avgUnitCost.toFixed(2));
+  }
+  if (col.initialCount > 0 && col.currentCount > col.initialCount) {
+    return Number(((col.initialCount * Math.max(0, col.avgBuyPrice)) / col.currentCount).toFixed(2));
+  }
+  return Number(Math.max(0, col.avgBuyPrice || 0).toFixed(2));
+}
+
+export function computeInitialUnitCost(
+  initialCount: number,
+  currentCount: number,
+  totalBuyCost: number
+): number {
+  const safeCost = Math.max(0, Number(totalBuyCost) || 0);
+  if (currentCount <= 0) return 0;
+  if (initialCount > 0) {
+    if (currentCount > initialCount) {
+      return Number((safeCost / currentCount).toFixed(2));
+    }
+    return Number((safeCost / initialCount).toFixed(2));
+  }
+  return Number((safeCost / currentCount).toFixed(2));
+}
+
+export function computeBirthAdjustedUnitCost(
+  prevCount: number,
+  prevUnitCost: number,
+  nextCount: number
+): { nextUnitCost: number; birthCount: number } {
+  const safePrevCount = Math.max(0, prevCount);
+  const safePrevCost = Math.max(0, prevUnitCost);
+  const safeNextCount = Math.max(0, nextCount);
+
+  if (safeNextCount <= 0) {
+    return { nextUnitCost: 0, birthCount: 0 };
+  }
+  if (safeNextCount > safePrevCount) {
+    const birthCount = safeNextCount - safePrevCount;
+    const nextUnitCost = Number(((safePrevCount * safePrevCost) / safeNextCount).toFixed(2));
+    return { nextUnitCost, birthCount };
+  }
+  return { nextUnitCost: Number(safePrevCost.toFixed(2)), birthCount: 0 };
+}
+
 export function getTransactionShippingTotal(tx: Transaction): number {
   if (tx.direction !== 'income') return 0;
   return Number(((tx.shippingCost ?? 0) + (tx.packagingCost ?? 0)).toFixed(2));
@@ -169,7 +354,7 @@ export function calculatePnL(
   const netCashFlow = totalSalesRevenue - (operatingExpensesTotal + equipmentInvestment);
 
   const estimatedLivestockValue = colonies.reduce(
-    (acc, c) => acc + c.currentCount * c.avgBuyPrice,
+    (acc, c) => acc + c.currentCount * getColonyCostMetrics(c, transactions).effectiveUnitCost,
     0
   );
 
@@ -178,13 +363,15 @@ export function calculatePnL(
   let monthlyDepreciation = 0;
 
   for (const item of inventory) {
-    const val = item.quantity * item.unitCost;
+    const costMetrics = getInventoryItemCostMetrics(item, transactions, inventory);
+    const effectiveVal = item.quantity * costMetrics.effectiveUnitCost;
+    const purchaseVal = item.quantity * item.unitCost;
     if (item.itemType === 'sarf') {
-      consumablesStockValue += val;
+      consumablesStockValue += effectiveVal;
     } else {
-      equipmentTotalValue += val;
+      equipmentTotalValue += effectiveVal;
       if (item.condition !== 'retired' && item.lifespanMonths > 0) {
-        monthlyDepreciation += val / item.lifespanMonths;
+        monthlyDepreciation += purchaseVal / item.lifespanMonths;
       }
     }
   }
@@ -345,7 +532,10 @@ export function buildGroupSummaries(
         group,
         colonyCount: cols.length,
         currentCount: cols.reduce((s, c) => s + c.currentCount, 0),
-        stockValue: cols.reduce((s, c) => s + c.currentCount * c.avgBuyPrice, 0),
+        stockValue: cols.reduce(
+          (s, c) => s + c.currentCount * getColonyCostMetrics(c, transactions).effectiveUnitCost,
+          0
+        ),
         soldCount: sales.reduce((s, t) => s + t.quantity, 0),
         salesRevenue: sales.reduce((s, t) => s + t.totalAmount, 0),
       };
@@ -424,6 +614,7 @@ export interface ProductTradeSummary {
   shippingCollectedTotal: number;
   shippingTotal: number;
   netResult: number;
+  unitCostMetrics: UnitCostMetrics;
   lastTxDate: string;
   transactions: Transaction[];
 }
@@ -506,6 +697,7 @@ export function buildProductTradeSummaries(
   const demirbasItems = inventory.filter((i) => i.itemType === 'demirbas');
 
   // 1) Seed all registered colonies
+  const emptyMetrics = computeNetUnitCostMetrics(0, 0, 0);
   for (const col of colonies) {
     map.set(`col:${col.id}`, {
       id: `col:${col.id}`,
@@ -526,6 +718,7 @@ export function buildProductTradeSummaries(
       shippingCollectedTotal: 0,
       shippingTotal: 0,
       netResult: 0,
+      unitCostMetrics: emptyMetrics,
       lastTxDate: '',
       transactions: [],
     });
@@ -552,6 +745,7 @@ export function buildProductTradeSummaries(
       shippingCollectedTotal: 0,
       shippingTotal: 0,
       netResult: 0,
+      unitCostMetrics: emptyMetrics,
       lastTxDate: item.purchaseDate || '',
       transactions: [],
     });
@@ -588,6 +782,7 @@ export function buildProductTradeSummaries(
             shippingCollectedTotal: 0,
             shippingTotal: 0,
             netResult: 0,
+            unitCostMetrics: emptyMetrics,
             lastTxDate: '',
             transactions: [],
           });
@@ -620,6 +815,7 @@ export function buildProductTradeSummaries(
             shippingCollectedTotal: 0,
             shippingTotal: 0,
             netResult: 0,
+            unitCostMetrics: emptyMetrics,
             lastTxDate: '',
             transactions: [],
           });
@@ -648,6 +844,7 @@ export function buildProductTradeSummaries(
           shippingCollectedTotal: 0,
           shippingTotal: 0,
           netResult: 0,
+          unitCostMetrics: emptyMetrics,
           lastTxDate: '',
           transactions: [],
         });
@@ -682,6 +879,7 @@ export function buildProductTradeSummaries(
       (e) => e.category === 'demirbas' && normalizeMatchText(e.name) === norm
     );
     if (!alreadyExists) {
+      const baselineTotal = Number((item.quantity * item.unitCost).toFixed(2));
       map.set(`inv:${item.id}`, {
         id: `inv:${item.id}`,
         name: item.name,
@@ -691,7 +889,7 @@ export function buildProductTradeSummaries(
         currentStock: item.quantity,
         buyCount: 0,
         buyQty: item.quantity,
-        buyTotal: Number((item.quantity * item.unitCost).toFixed(2)),
+        buyTotal: baselineTotal,
         avgBuyPrice: item.unitCost,
         hasEstimatedBaseline: true,
         saleCount: 0,
@@ -700,7 +898,8 @@ export function buildProductTradeSummaries(
         avgSellPrice: 0,
         shippingCollectedTotal: 0,
         shippingTotal: 0,
-        netResult: -Number((item.quantity * item.unitCost).toFixed(2)),
+        netResult: -baselineTotal,
+        unitCostMetrics: computeNetUnitCostMetrics(baselineTotal, 0, item.quantity),
         lastTxDate: item.purchaseDate || '',
         transactions: [],
       });
@@ -723,9 +922,10 @@ export function buildProductTradeSummaries(
       }
     } else if (entry.category === 'sarf' && entry.buyCount === 0 && entry.id.startsWith('inv:')) {
       const item = sarfItems.find((i) => `inv:${i.id}` === entry.id);
-      if (item && item.quantity > 0 && item.unitCost > 0) {
-        entry.buyQty = item.quantity;
-        entry.buyTotal = Number((item.quantity * item.unitCost).toFixed(2));
+      if (item && (item.quantity > 0 || entry.saleQty > 0) && item.unitCost > 0) {
+        const baselineQty = item.quantity + entry.saleQty;
+        entry.buyQty = baselineQty;
+        entry.buyTotal = Number((baselineQty * item.unitCost).toFixed(2));
         entry.avgBuyPrice = item.unitCost;
         entry.hasEstimatedBaseline = true;
       }
@@ -739,6 +939,14 @@ export function buildProductTradeSummaries(
 
     entry.netResult = Number(
       (entry.saleTotal + entry.shippingCollectedTotal - entry.buyTotal - entry.shippingTotal).toFixed(2)
+    );
+
+    const stockForUnitCost =
+      entry.currentStock !== null ? entry.currentStock : Math.max(0, entry.buyQty - entry.saleQty);
+    entry.unitCostMetrics = computeNetUnitCostMetrics(
+      entry.buyTotal,
+      entry.saleTotal,
+      stockForUnitCost
     );
 
     // Only include products that have at least some purchase, sale, or active stock

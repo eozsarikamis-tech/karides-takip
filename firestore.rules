@@ -72,7 +72,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'userId', 'tankCode', 'name', 'genus', 'grade', 'status',
         'initialCount', 'currentCount', 'berriedCount',
-        'avgBuyPrice', 'targetSellPrice',
+        'avgBuyPrice', 'avgUnitCost', 'targetSellPrice',
         'ph', 'tds', 'gh', 'kh', 'tempC', 'volumeLiters',
         'notes', 'createdAt', 'updatedAt'
       ])
@@ -86,6 +86,7 @@ service cloud.firestore {
       && data.currentCount is number && data.currentCount >= 0 && data.currentCount <= 100000
       && (!('berriedCount' in data) || (data.berriedCount is number && data.berriedCount >= 0 && data.berriedCount <= 10000))
       && data.avgBuyPrice is number && data.avgBuyPrice >= 0 && data.avgBuyPrice <= 100000
+      && (!('avgUnitCost' in data) || (data.avgUnitCost is number && data.avgUnitCost >= 0 && data.avgUnitCost <= 100000))
       && data.targetSellPrice is number && data.targetSellPrice >= 0 && data.targetSellPrice <= 100000
       && (!('ph' in data) || (data.ph is number && data.ph >= 4 && data.ph <= 9.5))
       && (!('tds' in data) || (data.tds is number && data.tds >= 0 && data.tds <= 2000))
@@ -237,15 +238,15 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          // Action: Quick population count adjustment
-          incoming().diff(existing()).affectedKeys().hasOnly(['currentCount', 'updatedAt']) ||
+          // Action: Quick population count & birth unit-cost adjustment
+          incoming().diff(existing()).affectedKeys().hasOnly(['currentCount', 'avgUnitCost', 'updatedAt']) ||
           // Action: Water parameters update
           incoming().diff(existing()).affectedKeys().hasOnly(['ph', 'tds', 'gh', 'kh', 'tempC', 'updatedAt']) ||
           // Action: Full colony details edit
           incoming().diff(existing()).affectedKeys().hasOnly([
             'tankCode', 'name', 'genus',
             'initialCount', 'currentCount',
-            'avgBuyPrice', 'targetSellPrice',
+            'avgBuyPrice', 'avgUnitCost', 'targetSellPrice',
             'ph', 'tds', 'gh', 'kh', 'tempC', 'volumeLiters',
             'notes', 'updatedAt'
           ])

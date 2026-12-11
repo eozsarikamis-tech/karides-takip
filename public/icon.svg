@@ -1,16 +1,57 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
-  <rect width="512" height="512" rx="112" fill="#0d6565"/>
-  <path d="M256 98c-87.3 0-158 70.7-158 158s70.7 158 158 158 158-70.7 158-158c0-32-9.5-61.8-25.8-86.7-7.7-11.8-9.2-26.9-4.1-40.1l4.8-12.5-12.6 4.5c-13.6 4.9-28.7 3.1-40.8-4.7A157 157 0 0 0 256 98z" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"/>
-  <!-- Stylized Crystal Red shrimp bands -->
-  <path d="M250 182c-54 8-92 52-92 104 0 46 31 85 75 96l15-26c-30-8-52-36-52-69 0-37 28-68 65-74l-11-31z" fill="#dc2626"/>
-  <path d="M214 195c-24 16-42 40-50 68l38 14c7-22 21-40 40-52l-28-30z" fill="#ffffff"/>
-  <path d="M161 286c1 24 10 47 25 64l28-23c-10-12-16-26-17-42l-36 1z" fill="#ffffff"/>
-  <!-- Head & eye -->
-  <path d="M250 182l64-10-18 22 24 12-62 18-8-42z" fill="#ffffff"/>
-  <circle cx="282" cy="192" r="7" fill="#0d6565"/>
-  <!-- Antennae -->
-  <path d="M306 184c28-10 38-36 22-56M302 200c30-2 46-24 38-48" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round"/>
-  <!-- Tail fan -->
-  <path d="M244 358l48-28-12 24 22 10-54 14-4-20z" fill="#dc2626"/>
-  <path d="M248 370l54-12-16 20-38-8z" fill="#ffffff"/>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#115e59" />
+      <stop offset="100%" stop-color="#0f766e" />
+    </linearGradient>
+    <linearGradient id="bodyGrad" x1="0" y1="0.2" x2="1" y2="0.8">
+      <stop offset="0%" stop-color="#f97316" />
+      <stop offset="45%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#38bdf8" />
+    </linearGradient>
+    <linearGradient id="dorsalGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ef4444" />
+      <stop offset="55%" stop-color="#f97316" />
+      <stop offset="100%" stop-color="#facc15" />
+    </linearGradient>
+    <linearGradient id="tailGrad" x1="0" y1="0.5" x2="1" y2="0.5">
+      <stop offset="0%" stop-color="#dc2626" />
+      <stop offset="60%" stop-color="#f97316" />
+      <stop offset="100%" stop-color="#fde047" />
+    </linearGradient>
+  </defs>
+
+  <rect width="512" height="512" rx="112" fill="url(#bg)" />
+
+  <!-- Tail fin -->
+  <path d="M168 258 L92 198 C82 238 82 278 92 318 Z" fill="url(#tailGrad)" />
+  <path d="M168 258 L112 222 C106 246 106 270 112 294 Z" fill="#dc2626" opacity="0.6" />
+
+  <!-- Spiky red-tipped dorsal fin -->
+  <path d="M198 206 L224 146 L246 172 L274 134 L292 168 L318 148 L334 182 L354 198 C312 198 242 204 198 206 Z" fill="url(#dorsalGrad)" />
+  <path d="M198 206 L160 176 L186 218 Z" fill="#ef4444" />
+
+  <!-- Anal and ventral fins -->
+  <path d="M236 306 L162 346 L210 350 L276 314 Z" fill="#f97316" />
+  <path d="M294 316 L248 372 L278 364 L322 316 Z" fill="#ef4444" />
+
+  <!-- Main Apistogramma hongsloi body -->
+  <path d="M160 258 C184 202 272 184 358 204 C394 212 422 234 434 258 C420 286 388 310 342 318 C264 330 184 308 160 258 Z" fill="url(#bodyGrad)" />
+
+  <!-- Crimson-orange dorsal and caudal base patch -->
+  <path d="M168 258 C188 220 248 202 314 206 C284 226 248 242 198 254 Z" fill="#ea580c" opacity="0.85" />
+  <path d="M164 260 C184 288 224 308 268 312 C232 294 202 278 176 258 Z" fill="#dc2626" opacity="0.8" />
+
+  <!-- Signature dark lateral stripe -->
+  <path d="M168 258 C236 254 318 252 384 256 C318 266 236 268 168 262 Z" fill="#0f172a" opacity="0.72" />
+  <circle cx="176" cy="259" r="9" fill="#0f172a" opacity="0.82" />
+
+  <!-- Turquoise facial markings -->
+  <path d="M352 246 C370 236 392 238 410 248" fill="none" stroke="#22d3ee" stroke-width="6" stroke-linecap="round" />
+  <path d="M348 272 C368 276 388 274 404 266" fill="none" stroke="#22d3ee" stroke-width="5" stroke-linecap="round" />
+
+  <!-- Eye -->
+  <circle cx="386" cy="240" r="14" fill="#fef08a" />
+  <circle cx="388" cy="240" r="8" fill="#0f172a" />
+  <circle cx="391" cy="237" r="3" fill="#ffffff" />
 </svg>

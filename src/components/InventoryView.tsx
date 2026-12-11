@@ -6,16 +6,29 @@ import {
   type InventoryCondition,
   type InventoryItem,
   SARF_CATEGORIES,
+  type Transaction,
 } from '../types';
 import {
+  adjustColonyStockWithBirthDetection,
   adjustInventoryQuantity,
   createInventoryItem,
   deleteInventoryItem,
   type InventoryItemInput,
-  quickUpdateColonyCount,
   updateInventoryItem,
 } from '../services/hatcheryService';
-import { downloadCsv, formatDateTR, formatNumber, formatTRY, todayISO } from '../utils/analytics';
+import {
+  type ColonyCostMetrics,
+  downloadCsv,
+  formatColonyUnitCost,
+  formatDateTR,
+  formatNumber,
+  formatTRY,
+  formatUnitCost,
+  getColonyCostMetrics,
+  getInventoryItemCostMetrics,
+  todayISO,
+  type UnitCostMetrics,
+} from '../utils/analytics';
 import { CollapsibleCard, CollapsibleKpiCard } from './CollapsibleCard';
 import { Download, Pencil, Search, Trash2, X } from 'lucide-react';
 
@@ -25,6 +38,7 @@ interface InventoryViewProps {
   uid: string;
   colonies: Colony[];
   inventory: InventoryItem[];
+  transactions: Transaction[];
   autoOpenCreate: boolean;
   onConsumeAutoOpen: () => void;
   onGoToColonies: () => void;
@@ -62,6 +76,7 @@ export function InventoryView({
   uid,
   colonies,
   inventory,
+  transactions,
   autoOpenCreate,
   onConsumeAutoOpen,
   onGoToColonies,
@@ -97,11 +112,36 @@ export function InventoryView({
   const sarfItems = useMemo(() => inventory.filter((i) => i.itemType === 'sarf'), [inventory]);
   const demirbasItems = useMemo(() => inventory.filter((i) => i.itemType === 'demirbas'), [inventory]);
 
+  const metricsByColonyId = useMemo(() => {
+    const map = new Map<string, ColonyCostMetrics>();
+    for (const col of colonies) {
+      map.set(col.id, getColonyCostMetrics(col, transactions));
+    }
+    return map;
+  }, [colonies, transactions]);
+
+  const metricsByInventoryId = useMemo(() => {
+    const map = new Map<string, UnitCostMetrics>();
+    for (const item of inventory) {
+      map.set(item.id, getInventoryItemCostMetrics(item, transactions, inventory));
+    }
+    return map;
+  }, [inventory, transactions]);
+
   const liveTotalCount = colonies.reduce((s, c) => s + c.currentCount, 0);
-  const liveTotalValue = colonies.reduce((s, c) => s + c.currentCount * c.avgBuyPrice, 0);
-  const sarfTotalValue = sarfItems.reduce((s, i) => s + i.quantity * i.unitCost, 0);
+  const liveTotalValue = colonies.reduce(
+    (s, c) => s + c.currentCount * (metricsByColonyId.get(c.id)?.effectiveUnitCost ?? 0),
+    0
+  );
+  const sarfTotalValue = sarfItems.reduce(
+    (s, i) => s + i.quantity * (metricsByInventoryId.get(i.id)?.effectiveUnitCost ?? 0),
+    0
+  );
   const sarfLowCount = sarfItems.filter((i) => i.quantity <= i.minThreshold).length;
-  const demirbasTotalValue = demirbasItems.reduce((s, i) => s + i.quantity * i.unitCost, 0);
+  const demirbasTotalValue = demirbasItems.reduce(
+    (s, i) => s + i.quantity * (metricsByInventoryId.get(i.id)?.effectiveUnitCost ?? 0),
+    0
+  );
   const monthlyDepreciation = demirbasItems.reduce((s, i) => {
     if (i.condition === 'retired' || i.lifespanMonths <= 0) return s;
     return s + (i.quantity * i.unitCost) / i.lifespanMonths;
@@ -188,26 +228,33 @@ export function InventoryView({
       'Toplam Değer (TL)',
       'Durum',
     ];
-    const liveRows = colonies.map((c) => [
-      'Canlı',
-      c.genus,
-      c.name,
-      c.currentCount,
-      'adet',
-      c.avgBuyPrice,
-      Math.round(c.currentCount * c.avgBuyPrice),
-      '—',
-    ]);
-    const itemRows = inventory.map((i) => [
-      i.itemType === 'sarf' ? 'Sarf Malzeme' : 'Demirbaş',
-      i.category,
-      i.name,
-      i.quantity,
-      i.unit,
-      i.unitCost,
-      Math.round(i.quantity * i.unitCost),
-      CONDITION_LABELS[i.condition],
-    ]);
+    const liveRows = colonies.map((c) => {
+      const m = metricsByColonyId.get(c.id) ?? getColonyCostMetrics(c, transactions);
+      return [
+        'Canlı',
+        c.genus,
+        c.name,
+        c.currentCount,
+        'adet',
+        m.effectiveUnitCost,
+        Math.round(c.currentCount * m.effectiveUnitCost),
+        '—',
+      ];
+    });
+    const itemRows = inventory.map((i) => {
+      const m =
+        metricsByInventoryId.get(i.id) ?? getInventoryItemCostMetrics(i, transactions, inventory);
+      return [
+        i.itemType === 'sarf' ? 'Sarf Malzeme' : 'Demirbaş',
+        i.category,
+        i.name,
+        i.quantity,
+        i.unit,
+        m.effectiveUnitCost,
+        Math.round(i.quantity * m.effectiveUnitCost),
+        CONDITION_LABELS[i.condition],
+      ];
+    });
     downloadCsv(`KaridesHane_Tum_Envanter_${todayISO()}.csv`, headers, [...liveRows, ...itemRows]);
   };
 
@@ -327,7 +374,7 @@ export function InventoryView({
       {activeTab === 'canli' && (
         <CollapsibleCard
           title="Canlı Envanteri"
-          subtitle="Tüm canlı gruplarındaki stok adedi ve ortalama birim alış maliyetleri"
+          subtitle="Tüm canlı gruplarındaki stok adedi, ortalama birim maliyet ve alış fiyatları"
           summary={`${visibleColonies.length} tür · ${formatTRY(liveTotalValue)}`}
           noPadding
         >
@@ -346,52 +393,67 @@ export function InventoryView({
             <>
               {/* Mobile Live Stock Cards */}
               <div className="md:hidden divide-y divide-slate-100">
-                {visibleColonies.map((col) => (
-                  <div key={col.id} className="p-4 space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="min-w-0">
-                        <div className="font-semibold text-sm text-slate-900 truncate">{col.name}</div>
-                        <div className="text-xs text-slate-500">{col.genus}</div>
-                      </div>
-                      <div className="text-right shrink-0">
-                        <div className="font-mono tabular-nums text-sm font-semibold text-slate-900">
-                          {formatTRY(col.currentCount * col.avgBuyPrice)}
+                {visibleColonies.map((col) => {
+                  const costMetrics =
+                    metricsByColonyId.get(col.id) ?? getColonyCostMetrics(col, transactions);
+                  const unitCostColor =
+                    costMetrics.status === 'profit'
+                      ? 'text-emerald-600 font-semibold'
+                      : costMetrics.status === 'cost'
+                        ? 'text-rose-600 font-semibold'
+                        : 'text-slate-600 font-medium';
+                  return (
+                    <div key={col.id} className="p-4 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-slate-900 truncate">
+                            {col.name}
+                          </div>
+                          <div className="text-xs text-slate-500">{col.genus}</div>
                         </div>
-                        <div className="text-[11px] font-mono tabular-nums text-slate-500">
-                          ₺{formatNumber(col.avgBuyPrice, col.avgBuyPrice % 1 === 0 ? 0 : 2)} / adet
+                        <div className="text-right shrink-0">
+                          <div className="font-mono tabular-nums text-sm font-semibold text-slate-900">
+                            {formatTRY(col.currentCount * costMetrics.effectiveUnitCost)}
+                          </div>
+                          <div className="text-[11px] font-mono tabular-nums text-slate-500">
+                            <span className={unitCostColor}>
+                              Maliyet {formatColonyUnitCost(costMetrics)}
+                            </span>
+                            {' · '}Alış ₺
+                            {formatNumber(col.avgBuyPrice, col.avgBuyPrice % 1 === 0 ? 0 : 2)}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-2 pt-1">
-                      <span className="text-xs text-slate-500 font-mono tabular-nums">
-                        Alınan: {formatNumber(col.initialCount)} adet
-                      </span>
-                      <div className="inline-flex items-center gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            quickUpdateColonyCount(col.id, Math.max(0, col.currentCount - 1))
-                          }
-                          aria-label="Canlı azalt"
-                          className="w-10 h-10 text-base font-medium text-slate-700 bg-slate-50 active:bg-slate-200 rounded-lg border border-slate-200 flex items-center justify-center"
-                        >
-                          −
-                        </button>
-                        <span className="font-mono tabular-nums font-semibold text-slate-900 min-w-[38px] text-center text-sm">
-                          {formatNumber(col.currentCount)}
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-xs text-slate-500 font-mono tabular-nums">
+                          Alınan: {formatNumber(col.initialCount)} adet
                         </span>
-                        <button
-                          type="button"
-                          onClick={() => quickUpdateColonyCount(col.id, col.currentCount + 1)}
-                          aria-label="Canlı artır"
-                          className="w-10 h-10 text-base font-medium text-slate-700 bg-slate-50 active:bg-slate-200 rounded-lg border border-slate-200 flex items-center justify-center"
-                        >
-                          +
-                        </button>
+                        <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => adjustColonyStockWithBirthDetection(col, -1, transactions)}
+                            aria-label="Canlı azalt"
+                            className="w-10 h-10 text-base font-medium text-slate-700 bg-slate-50 active:bg-slate-200 rounded-lg border border-slate-200 flex items-center justify-center"
+                          >
+                            −
+                          </button>
+                          <span className="font-mono tabular-nums font-semibold text-slate-900 min-w-[38px] text-center text-sm">
+                            {formatNumber(col.currentCount)}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => adjustColonyStockWithBirthDetection(col, 1, transactions)}
+                            aria-label="Doğum ekle (0 ₺ maliyet)"
+                            title="Doğum ekle (+1 adet, 0 ₺ maliyet)"
+                            className="w-10 h-10 text-base font-medium text-teal-800 bg-teal-50/70 active:bg-teal-100 rounded-lg border border-teal-200 flex items-center justify-center"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Desktop Live Stock Table */}
@@ -403,55 +465,71 @@ export function InventoryView({
                       <th className="py-3 px-3 font-medium">Tür Grubu</th>
                       <th className="py-3 px-3 font-medium text-right">Alınan Toplam</th>
                       <th className="py-3 px-3 font-medium text-right">Mevcut Stok</th>
+                      <th className="py-3 px-3 font-medium text-right">Ort. Birim Maliyet</th>
                       <th className="py-3 px-3 font-medium text-right">Ort. Birim Alış</th>
                       <th className="py-3 px-4 font-medium text-right">Stok Değeri</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
-                    {visibleColonies.map((col) => (
-                      <tr key={col.id} className="hover:bg-slate-50/70">
-                        <td className="py-3 px-4">
-                          <span className="font-medium text-slate-900">{col.name}</span>
-                        </td>
-                        <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
-                          {col.genus}
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-slate-600">
-                          {formatNumber(col.initialCount)} adet
-                        </td>
-                        <td className="py-3 px-3 text-right whitespace-nowrap">
-                          <div className="inline-flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() =>
-                                quickUpdateColonyCount(col.id, Math.max(0, col.currentCount - 1))
-                              }
-                              aria-label="Canlı azalt"
-                              className="w-6 h-6 text-xs text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200"
-                            >
-                              −
-                            </button>
-                            <span className="font-mono tabular-nums font-semibold text-slate-900 min-w-[44px] text-center">
-                              {formatNumber(col.currentCount)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => quickUpdateColonyCount(col.id, col.currentCount + 1)}
-                              aria-label="Canlı artır"
-                              className="w-6 h-6 text-xs text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200"
-                            >
-                              +
-                            </button>
-                          </div>
-                        </td>
-                        <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-slate-700">
-                          ₺{formatNumber(col.avgBuyPrice, col.avgBuyPrice % 1 === 0 ? 0 : 2)}
-                        </td>
-                        <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
-                          {formatTRY(col.currentCount * col.avgBuyPrice)}
-                        </td>
-                      </tr>
-                    ))}
+                    {visibleColonies.map((col) => {
+                      const costMetrics =
+                        metricsByColonyId.get(col.id) ?? getColonyCostMetrics(col, transactions);
+                      const unitCostColor =
+                        costMetrics.status === 'profit'
+                          ? 'font-semibold text-emerald-600'
+                          : costMetrics.status === 'cost'
+                            ? 'font-semibold text-rose-600'
+                            : 'font-medium text-slate-600';
+                      return (
+                        <tr key={col.id} className="hover:bg-slate-50/70">
+                          <td className="py-3 px-4">
+                            <span className="font-medium text-slate-900">{col.name}</span>
+                          </td>
+                          <td className="py-3 px-3 text-xs text-slate-600 whitespace-nowrap">
+                            {col.genus}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-slate-600">
+                            {formatNumber(col.initialCount)} adet
+                          </td>
+                          <td className="py-3 px-3 text-right whitespace-nowrap">
+                            <div className="inline-flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => adjustColonyStockWithBirthDetection(col, -1, transactions)}
+                                aria-label="Canlı azalt"
+                                className="w-6 h-6 text-xs text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200"
+                              >
+                                −
+                              </button>
+                              <span className="font-mono tabular-nums font-semibold text-slate-900 min-w-[44px] text-center">
+                                {formatNumber(col.currentCount)}
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => adjustColonyStockWithBirthDetection(col, 1, transactions)}
+                                aria-label="Doğum ekle (0 ₺ maliyet)"
+                                title="Doğum ekle (+1 adet, 0 ₺ maliyet)"
+                                className="w-6 h-6 text-xs text-teal-700 hover:text-teal-900 hover:bg-teal-50 rounded border border-teal-200"
+                              >
+                                +
+                              </button>
+                            </div>
+                          </td>
+                          <td
+                            title={`(Toplam Alış ${formatTRY(costMetrics.totalBuyAmount)} − Toplam Satış ${formatTRY(costMetrics.totalSaleAmount)}) / ${formatNumber(col.currentCount)} adet`}
+                            className={`py-3 px-3 text-right font-mono tabular-nums text-xs whitespace-nowrap ${unitCostColor}`}
+                          >
+                            {formatColonyUnitCost(costMetrics)}
+                          </td>
+                          <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-slate-600">
+                            ₺{formatNumber(col.avgBuyPrice, col.avgBuyPrice % 1 === 0 ? 0 : 2)}
+                          </td>
+                          <td className="py-3 px-4 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                            {formatTRY(col.currentCount * costMetrics.effectiveUnitCost)}
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -488,10 +566,20 @@ export function InventoryView({
               <div className="md:hidden divide-y divide-slate-100">
                 {visibleItems.map((item) => {
                   const isLow = item.itemType === 'sarf' && item.quantity <= item.minThreshold;
-                  const totalVal = item.quantity * item.unitCost;
+                  const costMetrics =
+                    metricsByInventoryId.get(item.id) ??
+                    getInventoryItemCostMetrics(item, transactions, inventory);
+                  const totalVal = item.quantity * costMetrics.effectiveUnitCost;
+                  const purchaseVal = item.quantity * item.unitCost;
+                  const unitCostColor =
+                    costMetrics.status === 'profit'
+                      ? 'text-emerald-600 font-semibold'
+                      : costMetrics.status === 'cost'
+                        ? 'text-rose-600 font-semibold'
+                        : 'text-slate-600 font-medium';
                   const monthlyDep =
                     item.itemType === 'demirbas' && item.lifespanMonths > 0
-                      ? totalVal / item.lifespanMonths
+                      ? purchaseVal / item.lifespanMonths
                       : 0;
                   return (
                     <div key={item.id} className="p-4 space-y-2.5">
@@ -550,10 +638,14 @@ export function InventoryView({
                       <div className="flex items-center justify-between gap-2 pt-1">
                         <div className="space-y-0.5 text-xs">
                           <div className="font-mono tabular-nums font-semibold text-slate-900">
-                            {formatTRY(totalVal)}{' '}
-                            <span className="font-normal text-slate-500">
-                              (₺{formatNumber(item.unitCost, item.unitCost % 1 === 0 ? 0 : 2)}/{item.unit})
+                            {formatTRY(totalVal)}
+                          </div>
+                          <div className="font-mono tabular-nums text-[11px] text-slate-500">
+                            <span className={unitCostColor}>
+                              Maliyet {formatUnitCost(costMetrics)}/{item.unit}
                             </span>
+                            {' · '}Alış ₺
+                            {formatNumber(item.unitCost, item.unitCost % 1 === 0 ? 0 : 2)}
                           </div>
                           {item.itemType === 'sarf' ? (
                             <div className={isLow ? 'text-amber-700 font-medium' : 'text-emerald-700'}>
@@ -614,7 +706,8 @@ export function InventoryView({
                     <th className="py-3 px-3 font-medium">
                       {activeTab === 'sarf' ? 'Stok Durumu' : 'Ekipman Durumu'}
                     </th>
-                    <th className="py-3 px-3 font-medium text-right">Birim Maliyet</th>
+                    <th className="py-3 px-3 font-medium text-right">Ort. Birim Maliyet</th>
+                    <th className="py-3 px-3 font-medium text-right">Ort. Birim Alış</th>
                     <th className="py-3 px-3 font-medium text-right">Toplam Değer</th>
                     <th className="py-3 px-3 font-medium">Alım Tarihi</th>
                     <th className="py-3 px-4 font-medium text-right">İşlem</th>
@@ -623,10 +716,20 @@ export function InventoryView({
                 <tbody className="divide-y divide-slate-100">
                   {visibleItems.map((item) => {
                     const isLow = item.itemType === 'sarf' && item.quantity <= item.minThreshold;
-                    const totalVal = item.quantity * item.unitCost;
+                    const costMetrics =
+                      metricsByInventoryId.get(item.id) ??
+                      getInventoryItemCostMetrics(item, transactions, inventory);
+                    const totalVal = item.quantity * costMetrics.effectiveUnitCost;
+                    const purchaseVal = item.quantity * item.unitCost;
+                    const unitCostColor =
+                      costMetrics.status === 'profit'
+                        ? 'font-semibold text-emerald-600'
+                        : costMetrics.status === 'cost'
+                          ? 'font-semibold text-rose-600'
+                          : 'font-medium text-slate-600';
                     const monthlyDep =
                       item.itemType === 'demirbas' && item.lifespanMonths > 0
-                        ? totalVal / item.lifespanMonths
+                        ? purchaseVal / item.lifespanMonths
                         : 0;
 
                     return (
@@ -708,8 +811,15 @@ export function InventoryView({
                           )}
                         </td>
 
-                        <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-slate-700 whitespace-nowrap">
-                          {formatTRY(item.unitCost)}
+                        <td
+                          title={`(Toplam Alış ${formatTRY(costMetrics.totalBuyAmount)} − Toplam Satış ${formatTRY(costMetrics.totalSaleAmount)}) / ${formatNumber(item.quantity)} ${item.unit}`}
+                          className={`py-3 px-3 text-right font-mono tabular-nums text-xs whitespace-nowrap ${unitCostColor}`}
+                        >
+                          {formatUnitCost(costMetrics)}
+                        </td>
+
+                        <td className="py-3 px-3 text-right font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
+                          ₺{formatNumber(item.unitCost, item.unitCost % 1 === 0 ? 0 : 2)}
                         </td>
 
                         <td className="py-3 px-3 text-right font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">

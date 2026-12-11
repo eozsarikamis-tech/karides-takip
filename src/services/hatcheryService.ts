@@ -15,6 +15,11 @@ import {
   type Transaction,
   type UserProfile,
 } from '../types';
+import {
+  type ColonyCostMetrics,
+  computeInitialUnitCost,
+  getColonyCostMetrics,
+} from '../utils/analytics';
 
 function clampString(val: string, maxLen: number, fallback = ''): string {
   const cleaned = (val ?? '').trim();
@@ -42,12 +47,21 @@ function generateId(prefix: string): string {
 export type ColonyInput = Omit<Colony, 'id' | 'userId' | 'createdAt' | 'updatedAt'>;
 
 function sanitizeColonyInput(input: ColonyInput) {
+  const initialCount = Math.round(clampNumber(input.initialCount, 0, 100000));
+  const currentCount = Math.round(clampNumber(input.currentCount, 0, 100000));
+  const avgBuyPrice = clampNumber(input.avgBuyPrice, 0, 100000);
+  const rawUnitCost =
+    typeof input.avgUnitCost === 'number' && Number.isFinite(input.avgUnitCost)
+      ? input.avgUnitCost
+      : computeInitialUnitCost(initialCount, currentCount, initialCount * avgBuyPrice);
+
   return {
     name: clampString(input.name, SCHEMA_LIMITS.NAME_MAX, 'Yeni Canlı'),
     genus: clampString(input.genus, SCHEMA_LIMITS.GENUS_MAX, 'Caridina'),
-    initialCount: Math.round(clampNumber(input.initialCount, 0, 100000)),
-    currentCount: Math.round(clampNumber(input.currentCount, 0, 100000)),
-    avgBuyPrice: clampNumber(input.avgBuyPrice, 0, 100000),
+    initialCount,
+    currentCount,
+    avgBuyPrice,
+    avgUnitCost: currentCount <= 0 ? 0 : clampNumber(Number(rawUnitCost.toFixed(2)), 0, 100000),
     targetSellPrice: clampNumber(input.targetSellPrice, 0, 100000),
     notes: clampString(input.notes, SCHEMA_LIMITS.NOTES_MAX, ''),
   };
@@ -83,17 +97,39 @@ export async function updateColony(colonyId: string, input: ColonyInput): Promis
 
 export async function quickUpdateColonyCount(
   colonyId: string,
-  currentCount: number
+  currentCount: number,
+  avgUnitCost?: number
 ): Promise<void> {
   const path = `colonies/${colonyId}`;
   try {
-    await updateDoc(doc(db, 'colonies', colonyId), {
-      currentCount: Math.round(clampNumber(currentCount, 0, 100000)),
+    const safeCount = Math.round(clampNumber(currentCount, 0, 100000));
+    const payload: Record<string, unknown> = {
+      currentCount: safeCount,
       updatedAt: serverTimestamp(),
-    });
+    };
+    if (typeof avgUnitCost === 'number' && Number.isFinite(avgUnitCost)) {
+      payload.avgUnitCost =
+        safeCount <= 0 ? 0 : clampNumber(Number(avgUnitCost.toFixed(2)), 0, 100000);
+    }
+    await updateDoc(doc(db, 'colonies', colonyId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.UPDATE, path);
   }
+}
+
+export async function adjustColonyStockWithBirthDetection(
+  col: Colony,
+  deltaStock: number,
+  transactions: Transaction[] = []
+): Promise<{ nextCount: number; nextMetrics: ColonyCostMetrics; birthCount: number }> {
+  const nextCount = Math.max(0, Math.round(col.currentCount + deltaStock));
+  const birthCount = nextCount > col.currentCount ? nextCount - col.currentCount : 0;
+  const nextMetrics = getColonyCostMetrics(
+    { ...col, currentCount: nextCount },
+    transactions
+  );
+  await quickUpdateColonyCount(col.id, nextCount, nextMetrics.effectiveUnitCost);
+  return { nextCount, nextMetrics, birthCount };
 }
 
 export async function deleteColony(colonyId: string): Promise<void> {

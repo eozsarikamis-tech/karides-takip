@@ -12,6 +12,7 @@ import {
   formatNumber,
   formatShippingAmountsTag,
   formatTRY,
+  formatUnitCost,
   getTransactionShippingCollected,
   getTransactionShippingTotal,
   type ProductTradeCategory,
@@ -358,6 +359,7 @@ export function TradesView({
         'Satılan Miktar',
         'Ort. Satış Birim (TL)',
         'Toplam Satış (TL)',
+        'Ort. Birim Maliyet',
         'Alınan Kargo (TL)',
         'Kargo Maliyeti (TL)',
         'Net Fark (TL)',
@@ -377,6 +379,7 @@ export function TradesView({
         p.saleQty,
         p.avgSellPrice,
         p.saleTotal,
+        formatUnitCost(p.unitCostMetrics),
         p.shippingCollectedTotal,
         p.shippingTotal,
         p.netResult,
@@ -971,8 +974,8 @@ function ProductTradeCard({
           </div>
         </div>
 
-        {/* 3-Column Scannable Alış / Satış / Hareket Strip */}
-        <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-3 gap-2 sm:gap-4">
+        {/* 4-Column Scannable Alış / Satış / Ort. Birim Maliyet / Hareket Strip */}
+        <div className="mt-3 pt-3 border-t border-slate-100 grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
           {/* Alış */}
           <div className="min-w-0">
             <div className="inline-flex items-center gap-1 text-[11px] font-medium text-slate-500">
@@ -1006,6 +1009,29 @@ function ProductTradeCard({
               {product.saleQty > 0
                 ? `${formatQty(product.saleQty)} ${product.unit} · ${formatUnitPrice(product.avgSellPrice)}`
                 : 'Henüz satış yok'}
+            </div>
+          </div>
+
+          {/* Ort. Birim Maliyet */}
+          <div className="min-w-0">
+            <div className="text-[11px] font-medium text-slate-500">Ort. Birim Maliyet</div>
+            <div
+              className={`font-mono tabular-nums text-sm sm:text-base font-semibold mt-0.5 truncate ${
+                product.unitCostMetrics.status === 'profit'
+                  ? 'text-emerald-600'
+                  : product.unitCostMetrics.status === 'cost'
+                    ? 'text-rose-600'
+                    : 'text-slate-500'
+              }`}
+            >
+              {formatUnitCost(product.unitCostMetrics)}
+            </div>
+            <div className="font-mono tabular-nums text-[11px] text-slate-500 truncate mt-0.5">
+              {product.unitCostMetrics.status === 'profit'
+                ? `Maliyet çıktı · / ${product.unit}`
+                : product.unitCostMetrics.status === 'cost'
+                  ? `Kalan / ${product.unit}`
+                  : 'Stok 0 veya dengede'}
             </div>
           </div>
 

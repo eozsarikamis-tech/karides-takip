@@ -1,19 +1,27 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import type { Colony } from '../types';
+import type { Colony, Transaction } from '../types';
 import {
   type ColonyInput,
+  adjustColonyStockWithBirthDetection,
   createColony,
   deleteColony,
-  quickUpdateColonyCount,
   updateColony,
 } from '../services/hatcheryService';
-import { formatNumber, formatTRY, getAllSpeciesGroups } from '../utils/analytics';
+import {
+  type ColonyCostMetrics,
+  formatColonyUnitCost,
+  formatNumber,
+  formatTRY,
+  getAllSpeciesGroups,
+  getColonyCostMetrics,
+} from '../utils/analytics';
 import { CollapsibleCard, CollapsibleKpiCard } from './CollapsibleCard';
 import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 
 interface ColoniesViewProps {
   uid: string;
   colonies: Colony[];
+  transactions: Transaction[];
   autoOpenCreate: boolean;
   onConsumeAutoOpen: () => void;
 }
@@ -33,6 +41,7 @@ const DEFAULT_FORM: ColonyInput = {
 export function ColoniesView({
   uid,
   colonies,
+  transactions,
   autoOpenCreate,
   onConsumeAutoOpen,
 }: ColoniesViewProps) {
@@ -50,13 +59,68 @@ export function ColoniesView({
 
   // Delete confirmation inline ID
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [birthNotice, setBirthNotice] = useState<string | null>(null);
 
   const allGroups = useMemo(() => getAllSpeciesGroups(colonies), [colonies]);
+
+  const metricsByColonyId = useMemo(() => {
+    const map = new Map<string, ColonyCostMetrics>();
+    for (const col of colonies) {
+      map.set(col.id, getColonyCostMetrics(col, transactions));
+    }
+    return map;
+  }, [colonies, transactions]);
 
   const computedAvgBuyPrice =
     form.initialCount > 0 && totalBuyCost >= 0
       ? Number((totalBuyCost / form.initialCount).toFixed(2))
       : 0;
+
+  const { modalCostMetrics, detectedBirthCount } = useMemo(() => {
+    const safeCurrent = Math.max(0, Math.round(Number(form.currentCount) || 0));
+    const safeInitial = Math.max(0, Math.round(Number(form.initialCount) || 0));
+    const safeTotalBuy = Math.max(0, Number(totalBuyCost) || 0);
+
+    const existingSaleTotal = editingColony
+      ? metricsByColonyId.get(editingColony.id)?.totalSaleAmount ?? 0
+      : 0;
+
+    const netRemainingCost = Number((safeTotalBuy - existingSaleTotal).toFixed(2));
+    const rawUnitCost =
+      safeCurrent > 0 ? Number((netRemainingCost / safeCurrent).toFixed(2)) : 0;
+    const effectiveUnitCost = rawUnitCost > 0 ? rawUnitCost : 0;
+    const displayAmount = Number(Math.abs(rawUnitCost).toFixed(2));
+    const status: ColonyCostMetrics['status'] =
+      rawUnitCost < 0 ? 'profit' : rawUnitCost > 0 ? 'cost' : 'neutral';
+
+    const birthCount = editingColony
+      ? Math.max(
+          0,
+          safeCurrent - editingColony.currentCount - Math.max(0, safeInitial - editingColony.initialCount)
+        )
+      : safeCurrent > safeInitial
+        ? safeCurrent - safeInitial
+        : 0;
+
+    return {
+      modalCostMetrics: {
+        totalBuyAmount: safeTotalBuy,
+        totalSaleAmount: existingSaleTotal,
+        netRemainingCost,
+        rawUnitCost,
+        effectiveUnitCost,
+        displayAmount,
+        status,
+      } satisfies ColonyCostMetrics,
+      detectedBirthCount: birthCount,
+    };
+  }, [editingColony, form.currentCount, form.initialCount, totalBuyCost, metricsByColonyId]);
+
+  useEffect(() => {
+    if (!birthNotice) return;
+    const timer = window.setTimeout(() => setBirthNotice(null), 5000);
+    return () => window.clearTimeout(timer);
+  }, [birthNotice]);
 
   useEffect(() => {
     if (autoOpenCreate) {
@@ -85,7 +149,10 @@ export function ColoniesView({
   }, [colonies, groupFilter, search]);
 
   const totalStock = colonies.reduce((s, c) => s + c.currentCount, 0);
-  const totalValue = colonies.reduce((s, c) => s + c.currentCount * c.avgBuyPrice, 0);
+  const totalValue = colonies.reduce(
+    (s, c) => s + c.currentCount * (metricsByColonyId.get(c.id)?.effectiveUnitCost ?? 0),
+    0
+  );
 
   const openCreate = () => {
     setEditingColony(null);
@@ -136,10 +203,16 @@ export function ColoniesView({
         ...form,
         genus: resolvedGroup,
         avgBuyPrice: computedAvgBuyPrice,
+        avgUnitCost: modalCostMetrics.effectiveUnitCost,
         targetSellPrice: editingColony ? editingColony.targetSellPrice : 0,
       };
       if (editingColony) {
         await updateColony(editingColony.id, payload);
+        if (detectedBirthCount > 0) {
+          setBirthNotice(
+            `Doğum algılandı: ${form.name.trim()} +${formatNumber(detectedBirthCount)} adet (0 ₺ maliyet) · Yeni ort. birim maliyet: ${formatColonyUnitCost(modalCostMetrics)}`
+          );
+        }
       } else {
         await createColony(uid, payload);
       }
@@ -150,8 +223,12 @@ export function ColoniesView({
   };
 
   const handleQuickAdjust = async (col: Colony, deltaStock: number) => {
-    const nextCount = Math.max(0, col.currentCount + deltaStock);
-    await quickUpdateColonyCount(col.id, nextCount);
+    const result = await adjustColonyStockWithBirthDetection(col, deltaStock, transactions);
+    if (result.birthCount > 0) {
+      setBirthNotice(
+        `Doğum algılandı: ${col.name} +${formatNumber(result.birthCount)} adet (0 ₺ maliyet) · Yeni ort. birim maliyet: ${formatColonyUnitCost(result.nextMetrics)}`
+      );
+    }
   };
 
   const handleDelete = async (id: string) => {
@@ -177,9 +254,26 @@ export function ColoniesView({
           label="Canlı Stok Maliyet Değeri"
           value={formatTRY(totalValue)}
           valueClassName="text-teal-700"
-          footer="Ortalama birim alış maliyetine göre"
+          footer="Ortalama birim maliyete göre (doğumlar 0 ₺)"
         />
       </div>
+
+      {birthNotice && (
+        <div
+          role="status"
+          className="px-4 py-2.5 bg-teal-50 border border-teal-200 rounded-xl flex items-center justify-between gap-3 text-xs text-teal-900"
+        >
+          <span>{birthNotice}</span>
+          <button
+            type="button"
+            onClick={() => setBirthNotice(null)}
+            aria-label="Bildirimi kapat"
+            className="text-teal-700 hover:text-teal-900 shrink-0"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Toolbar: Dynamic Species Group Filter + Search */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -226,7 +320,7 @@ export function ColoniesView({
       {/* Collapsible High-Density Livestock Table */}
       <CollapsibleCard
         title="Canlı Listesi"
-        subtitle="Mevcut stok adedi ve ortalama birim alış maliyetleri"
+        subtitle="Mevcut stok, doğumlara göre ortalama birim maliyet ve alış fiyatları"
         summary={`${filtered.length} tür`}
         noPadding
       >
@@ -253,7 +347,15 @@ export function ColoniesView({
             {/* Mobile Touch Cards */}
             <div className="md:hidden divide-y divide-slate-100">
               {filtered.map((col) => {
-                const stockValue = col.currentCount * col.avgBuyPrice;
+                const costMetrics =
+                  metricsByColonyId.get(col.id) ?? getColonyCostMetrics(col, transactions);
+                const stockValue = col.currentCount * costMetrics.effectiveUnitCost;
+                const unitCostColor =
+                  costMetrics.status === 'profit'
+                    ? 'text-emerald-600 font-semibold'
+                    : costMetrics.status === 'cost'
+                      ? 'text-rose-600 font-semibold'
+                      : 'text-slate-600 font-medium';
                 return (
                   <div key={col.id} className="p-4 space-y-3">
                     <div className="flex items-start justify-between gap-3">
@@ -306,7 +408,7 @@ export function ColoniesView({
                     </div>
 
                     <div className="flex items-center justify-between gap-3 pt-1">
-                      <div className="grid grid-cols-3 gap-3 text-xs flex-1">
+                      <div className="grid grid-cols-2 gap-x-4 gap-y-2 text-xs flex-1">
                         <div>
                           <div className="text-slate-500">Alınan</div>
                           <div className="font-mono tabular-nums text-slate-700 font-medium mt-0.5">
@@ -314,13 +416,19 @@ export function ColoniesView({
                           </div>
                         </div>
                         <div>
-                          <div className="text-slate-500">Birim Alış</div>
-                          <div className="font-mono tabular-nums text-slate-900 font-medium mt-0.5">
+                          <div className="text-slate-500">Ort. Maliyet</div>
+                          <div className={`font-mono tabular-nums mt-0.5 ${unitCostColor}`}>
+                            {formatColonyUnitCost(costMetrics)}
+                          </div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">Ort. Alış</div>
+                          <div className="font-mono tabular-nums text-slate-700 font-medium mt-0.5">
                             ₺{formatNumber(col.avgBuyPrice, col.avgBuyPrice % 1 === 0 ? 0 : 2)}
                           </div>
                         </div>
                         <div>
-                          <div className="text-slate-500">Değer</div>
+                          <div className="text-slate-500">Stok Değeri</div>
                           <div className="font-mono tabular-nums text-slate-900 font-semibold mt-0.5">
                             {formatTRY(stockValue)}
                           </div>
@@ -342,8 +450,9 @@ export function ColoniesView({
                         <button
                           type="button"
                           onClick={() => handleQuickAdjust(col, 1)}
-                          aria-label="Stok artır"
-                          className="w-10 h-10 text-base font-medium text-slate-700 bg-slate-50 active:bg-slate-200 rounded-lg border border-slate-200 flex items-center justify-center"
+                          aria-label="Doğum ekle (0 ₺ maliyet)"
+                          title="Doğum ekle (+1 adet, 0 ₺ maliyet)"
+                          className="w-10 h-10 text-base font-medium text-teal-800 bg-teal-50/70 active:bg-teal-100 rounded-lg border border-teal-200 flex items-center justify-center"
                         >
                           +
                         </button>
@@ -362,6 +471,7 @@ export function ColoniesView({
                   <th className="py-3 px-4 font-medium">Canlı Adı · Grup</th>
                   <th className="py-3 px-3 font-medium text-right">Alınan Toplam</th>
                   <th className="py-3 px-3 font-medium text-right">Mevcut Stok</th>
+                  <th className="py-3 px-3 font-medium text-right">Ort. Birim Maliyet</th>
                   <th className="py-3 px-3 font-medium text-right">Ort. Birim Alış</th>
                   <th className="py-3 px-3 font-medium text-right">Stok Değeri</th>
                   <th className="py-3 px-4 font-medium text-right">İşlemler</th>
@@ -369,7 +479,15 @@ export function ColoniesView({
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {filtered.map((col) => {
-                  const stockValue = col.currentCount * col.avgBuyPrice;
+                  const costMetrics =
+                    metricsByColonyId.get(col.id) ?? getColonyCostMetrics(col, transactions);
+                  const stockValue = col.currentCount * costMetrics.effectiveUnitCost;
+                  const unitCostColor =
+                    costMetrics.status === 'profit'
+                      ? 'font-semibold text-emerald-600'
+                      : costMetrics.status === 'cost'
+                        ? 'font-semibold text-rose-600'
+                        : 'font-medium text-slate-600';
                   return (
                     <tr key={col.id} className="hover:bg-slate-50/70 transition-colors">
                       <td className="py-3 px-4">
@@ -400,15 +518,23 @@ export function ColoniesView({
                           <button
                             type="button"
                             onClick={() => handleQuickAdjust(col, 1)}
-                            aria-label="Stok artır"
-                            className="w-6 h-6 text-xs text-slate-500 hover:text-slate-900 hover:bg-slate-100 rounded border border-slate-200"
+                            aria-label="Doğum ekle (0 ₺ maliyet)"
+                            title="Doğum ekle (+1 adet, 0 ₺ maliyet)"
+                            className="w-6 h-6 text-xs text-teal-700 hover:text-teal-900 hover:bg-teal-50 rounded border border-teal-200"
                           >
                             +
                           </button>
                         </div>
                       </td>
 
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-xs font-medium text-slate-900 whitespace-nowrap">
+                      <td
+                        title={`(Toplam Alış ${formatTRY(costMetrics.totalBuyAmount)} − Toplam Satış ${formatTRY(costMetrics.totalSaleAmount)}) / ${formatNumber(col.currentCount)} adet`}
+                        className={`py-3 px-3 text-right font-mono tabular-nums text-xs whitespace-nowrap ${unitCostColor}`}
+                      >
+                        {formatColonyUnitCost(costMetrics)}
+                      </td>
+
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-xs font-medium text-slate-600 whitespace-nowrap">
                         ₺{formatNumber(col.avgBuyPrice, col.avgBuyPrice % 1 === 0 ? 0 : 2)}
                       </td>
 
@@ -534,7 +660,7 @@ export function ColoniesView({
                 )}
               </div>
 
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     Alınan Toplam
@@ -570,9 +696,30 @@ export function ColoniesView({
                     className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg font-mono font-semibold focus:outline-none focus:border-teal-600"
                   />
                 </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Birim Alış (Oto)
+                    Ort. Birim Maliyet (Oto)
+                  </label>
+                  <input
+                    type="text"
+                    readOnly
+                    tabIndex={-1}
+                    value={formatColonyUnitCost(modalCostMetrics)}
+                    className={`w-full px-3 py-2 text-sm border rounded-lg font-mono ${
+                      modalCostMetrics.status === 'profit'
+                        ? 'border-emerald-300 bg-emerald-50/70 text-emerald-700 font-semibold'
+                        : modalCostMetrics.status === 'cost'
+                          ? 'border-rose-300 bg-rose-50/70 text-rose-700 font-semibold'
+                          : 'border-slate-200 bg-slate-50 text-slate-600 font-medium'
+                    }`}
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Ort. Birim Alış (Oto)
                   </label>
                   <input
                     type="text"
@@ -586,6 +733,15 @@ export function ColoniesView({
                   />
                 </div>
               </div>
+
+              {detectedBirthCount > 0 && (
+                <div className="px-3 py-2 bg-teal-50 border border-teal-200 rounded-lg text-xs text-teal-900">
+                  Doğum algılandı: <strong>+{formatNumber(detectedBirthCount)} adet</strong> yeni
+                  doğum <strong>0 ₺ maliyet</strong> ile eklenecek ve ortalama birim maliyet{' '}
+                  <strong className="font-mono">{formatColonyUnitCost(modalCostMetrics)}</strong>{' '}
+                  olarak güncellenecek.
+                </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Notlar</label>

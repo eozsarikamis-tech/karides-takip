@@ -10,6 +10,7 @@ import {
 import {
   buildMonthlyProfitPeriods,
   calculatePnL,
+  getColonyUnitCost,
   getTransactionShippingCollected,
 } from '../utils/analytics';
 
@@ -140,7 +141,16 @@ export function computeHatcheryDataFingerprint(
     ]);
   const colPart = [...colonies]
     .sort((a, b) => a.id.localeCompare(b.id))
-    .map((c) => [c.id, c.name, c.genus, c.initialCount, c.currentCount, c.avgBuyPrice, c.notes]);
+    .map((c) => [
+      c.id,
+      c.name,
+      c.genus,
+      c.initialCount,
+      c.currentCount,
+      c.avgBuyPrice,
+      getColonyUnitCost(c, transactions),
+      c.notes,
+    ]);
   const invPart = [...inventory]
     .sort((a, b) => a.id.localeCompare(b.id))
     .map((i) => [

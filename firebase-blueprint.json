@@ -86,6 +86,9 @@
         "avgBuyPrice": {
           "type": "number"
         },
+        "avgUnitCost": {
+          "type": "number"
+        },
         "targetSellPrice": {
           "type": "number"
         },

@@ -55,6 +55,7 @@ export interface Colony {
   initialCount: number;
   currentCount: number;
   avgBuyPrice: number;
+  avgUnitCost?: number;
   targetSellPrice: number;
   notes: string;
   createdAt?: Timestamp | null;

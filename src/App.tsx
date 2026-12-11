@@ -43,6 +43,7 @@ import { DriveSyncModal } from './components/DriveSyncModal';
 import { ExcelImportModal } from './components/ExcelImportModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
+import { UpdateNotificationToast } from './components/UpdateNotificationToast';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -649,6 +650,7 @@ export default function App() {
                 <ColoniesView
                   uid={user.uid}
                   colonies={colonies}
+                  transactions={transactions}
                   autoOpenCreate={autoOpenFor === 'colonies'}
                   onConsumeAutoOpen={clearAutoOpen}
                 />
@@ -667,6 +669,7 @@ export default function App() {
                   uid={user.uid}
                   colonies={colonies}
                   inventory={inventory}
+                  transactions={transactions}
                   autoOpenCreate={autoOpenFor === 'inventory'}
                   onConsumeAutoOpen={clearAutoOpen}
                   onGoToColonies={() => handleSelectNav('colonies')}
@@ -732,6 +735,7 @@ export default function App() {
           uid={user.uid}
           colonies={colonies}
           inventory={inventory}
+          transactions={transactions}
           onClose={() => setTradeModalMode(null)}
         />
       )}
@@ -763,6 +767,11 @@ export default function App() {
           onClose={() => setExcelModalOpen(false)}
         />
       )}
+
+      <UpdateNotificationToast
+        active={section === 'overview' && !dataLoading}
+        canUseGoogleDrive={canUseGoogleDrive}
+      />
 
       <OfflineBanner />
     </div>

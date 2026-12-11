@@ -5,6 +5,7 @@ import {
   SARF_CATEGORIES,
   SHIPPING_METHOD_OPTIONS,
   type ShippingMethod,
+  type Transaction,
   type TransactionType,
 } from '../types';
 import {
@@ -22,6 +23,8 @@ import {
   formatNumber,
   formatTRY,
   getAllSpeciesGroups,
+  getColonyCostMetrics,
+  getInventoryItemCostMetrics,
   todayISO,
 } from '../utils/analytics';
 import { X } from 'lucide-react';
@@ -33,6 +36,7 @@ interface TradeModalProps {
   uid: string;
   colonies: Colony[];
   inventory: InventoryItem[];
+  transactions: Transaction[];
   onClose: () => void;
 }
 
@@ -52,7 +56,7 @@ const BUY_OPTIONS: Array<{ value: TransactionType; label: string }> = [
   { value: 'operating_expense', label: 'İşletme Gideri' },
 ];
 
-export function TradeModal({ mode, uid, colonies, inventory, onClose }: TradeModalProps) {
+export function TradeModal({ mode, uid, colonies, inventory, transactions, onClose }: TradeModalProps) {
   const sarfItems = useMemo(() => inventory.filter((i) => i.itemType === 'sarf'), [inventory]);
   const allGroups = useMemo(() => getAllSpeciesGroups(colonies), [colonies]);
 
@@ -132,9 +136,16 @@ export function TradeModal({ mode, uid, colonies, inventory, onClose }: TradeMod
   const productUnitCost =
     mode === 'sale'
       ? txType === 'sale_livestock'
-        ? Math.max(0, selectedColony?.avgBuyPrice ?? 0)
+        ? selectedColony
+          ? Math.max(0, getColonyCostMetrics(selectedColony, transactions).effectiveUnitCost)
+          : 0
         : txType === 'sale_consumable'
-          ? Math.max(0, selectedSarf?.unitCost ?? 0)
+          ? selectedSarf
+            ? Math.max(
+                0,
+                getInventoryItemCostMetrics(selectedSarf, transactions, inventory).effectiveUnitCost
+              )
+            : 0
           : 0
       : 0;
   const productCostTotal = Number((Math.max(0, Number(quantity) || 0) * productUnitCost).toFixed(2));
@@ -323,6 +334,7 @@ export function TradeModal({ mode, uid, colonies, inventory, onClose }: TradeMod
           initialCount: quantity,
           currentCount: quantity,
           avgBuyPrice: computedUnitPrice,
+          avgUnitCost: computedUnitPrice,
           targetSellPrice: 0,
           notes,
         });
@@ -374,24 +386,41 @@ export function TradeModal({ mode, uid, colonies, inventory, onClose }: TradeMod
 
       if (txType === 'sale_livestock' && selectedColony && quantity > 0) {
         const nextCount = Math.max(0, selectedColony.currentCount - quantity);
-        await quickUpdateColonyCount(selectedColony.id, nextCount);
+        const currentMetrics = getColonyCostMetrics(selectedColony, transactions);
+        const nextSaleTotal = currentMetrics.totalSaleAmount + Math.max(0, totalAmount);
+        const nextUnitCost =
+          nextCount > 0
+            ? Math.max(0, Number(((currentMetrics.totalBuyAmount - nextSaleTotal) / nextCount).toFixed(2)))
+            : 0;
+        await quickUpdateColonyCount(selectedColony.id, nextCount, nextUnitCost);
       } else if (txType === 'buy_livestock' && selectedColony && quantity > 0) {
-        const nextCurrent = selectedColony.currentCount + quantity;
+        const nextInitial = selectedColony.initialCount + quantity;
         const nextAvgBuy =
-          nextCurrent > 0
+          nextInitial > 0
             ? Number(
                 (
-                  (selectedColony.currentCount * selectedColony.avgBuyPrice + totalAmount) /
-                  nextCurrent
+                  (selectedColony.initialCount * selectedColony.avgBuyPrice + totalAmount) /
+                  nextInitial
                 ).toFixed(2)
               )
             : computedUnitPrice;
+        const nextCurrent = selectedColony.currentCount + quantity;
+        const currentMetrics = getColonyCostMetrics(selectedColony, transactions);
+        const nextBuyTotal = currentMetrics.totalBuyAmount + Math.max(0, totalAmount);
+        const nextAvgUnitCost =
+          nextCurrent > 0
+            ? Math.max(
+                0,
+                Number(((nextBuyTotal - currentMetrics.totalSaleAmount) / nextCurrent).toFixed(2))
+              )
+            : 0;
         await updateColony(selectedColony.id, {
           name: selectedColony.name,
           genus: selectedColony.genus,
-          initialCount: selectedColony.initialCount + quantity,
+          initialCount: nextInitial,
           currentCount: nextCurrent,
           avgBuyPrice: nextAvgBuy,
+          avgUnitCost: nextAvgUnitCost,
           targetSellPrice: selectedColony.targetSellPrice,
           notes: selectedColony.notes,
         });
