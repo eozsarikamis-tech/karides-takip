@@ -64,3 +64,37 @@
 .no-scrollbar::-webkit-scrollbar {
   display: none;
 }
+
+/* Flat cross-browser mobile landscape ergonomics (avoids nested @media issues on older mobile WebViews) */
+@media (max-width: 1023px) and (orientation: landscape) {
+  .mobile-landscape-header {
+    height: 2.75rem;
+  }
+
+  .mobile-landscape-drawer-header {
+    height: 3rem;
+  }
+
+  .mobile-landscape-main {
+    padding-top: 0.75rem;
+    padding-bottom: 4rem;
+  }
+
+  .mobile-landscape-bottom-nav {
+    height: 2.75rem;
+  }
+
+  .mobile-landscape-nav-item {
+    flex-direction: row;
+    gap: 0.375rem;
+  }
+
+  .mobile-landscape-nav-icon {
+    width: 1rem;
+    height: 1rem;
+  }
+
+  .mobile-landscape-nav-label {
+    font-size: 0.75rem;
+  }
+}

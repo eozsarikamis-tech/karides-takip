@@ -53,6 +53,7 @@ import { ResetDataModal } from './components/ResetDataModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
 import { UpdateNotificationToast } from './components/UpdateNotificationToast';
+import { useLandscapeMode } from './hooks/useLandscapeMode';
 import {
   ArrowDownLeft,
   ArrowLeftRight,
@@ -67,6 +68,7 @@ import {
   Menu,
   Plus,
   RotateCcw,
+  RotateCw,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -113,6 +115,13 @@ export default function App() {
   const [section, setSection] = useState<NavSection>('overview');
   const [financeTab, setFinanceTab] = useState<FinanceTab>('summary');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const {
+    isLandscape,
+    isFullscreen,
+    rotationHint,
+    toggleLandscapeMode,
+    dismissRotationHint,
+  } = useLandscapeMode();
 
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [colonies, setColonies] = useState<Colony[]>([]);
@@ -661,7 +670,7 @@ export default function App() {
             onClick={() => setMobileMenuOpen(false)}
           />
           <div className="relative w-72 max-w-[82vw] bg-white h-full flex flex-col border-r border-slate-200 z-10 pb-safe pl-safe">
-            <div className="h-14 max-lg:landscape:h-12 px-4 flex items-center justify-between border-b border-slate-200 shrink-0">
+            <div className="h-14 mobile-landscape-drawer-header px-4 flex items-center justify-between border-b border-slate-200 shrink-0">
               <div className="flex items-center gap-2.5">
                 <img
                   src="/pwa-192x192.png"
@@ -773,7 +782,7 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-60 flex flex-col min-w-0">
         {/* Clean 1-Row Sticky Top Bar */}
-        <header className="sticky top-0 z-20 h-14 max-lg:landscape:h-11 bg-white/95 backdrop-blur-md border-b border-slate-200 px-safe">
+        <header className="sticky top-0 z-20 h-14 mobile-landscape-header bg-white/95 backdrop-blur-md border-b border-slate-200 px-safe">
           <div className="h-full px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
@@ -796,6 +805,20 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => void toggleLandscapeMode()}
+              aria-label={isLandscape || isFullscreen ? 'Dikey görünüme dön' : 'Yatay geniş görünüme geç'}
+              title={isLandscape || isFullscreen ? 'Dikey görünüm' : 'Yatay ekran'}
+              className={`lg:hidden min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg border transition-colors shrink-0 ${
+                isLandscape || isFullscreen
+                  ? 'border-teal-300 bg-teal-50 text-teal-800'
+                  : 'border-slate-200 bg-white text-slate-600 active:bg-slate-100'
+              }`}
+            >
+              <RotateCw className="w-4 h-4" />
+            </button>
+
             {canUseGoogleDrive && (
               <button
                 type="button"
@@ -848,8 +871,24 @@ export default function App() {
 
         {/* Viewport Content (Extra bottom padding on mobile for fixed thumb tab bar) */}
         <main className="flex-1 w-full px-safe">
-          <div className="p-3.5 sm:p-5 max-lg:landscape:py-3 lg:p-8 pb-24 max-lg:landscape:pb-16 lg:pb-8 max-w-[1440px] w-full mx-auto">
+          <div className="p-3.5 sm:p-5 lg:p-8 pb-24 lg:pb-8 mobile-landscape-main max-w-[1440px] w-full mx-auto">
           <PWAInstallButton variant="banner" />
+          {rotationHint && (
+            <div className="mb-4 bg-slate-900 text-white rounded-xl px-3.5 py-2.5 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <RotateCw className="w-4 h-4 text-teal-300 shrink-0" />
+                <p className="text-xs leading-relaxed">{rotationHint}</p>
+              </div>
+              <button
+                type="button"
+                onClick={dismissRotationHint}
+                aria-label="Uyarıyı kapat"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-300 hover:text-white rounded-lg shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {seedNotice && (
             <div className="mb-4 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-3 sm:px-4 flex items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
@@ -996,7 +1035,7 @@ export default function App() {
         aria-label="Ana menü"
         className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe px-safe"
       >
-        <div className="grid grid-cols-5 h-15 max-lg:landscape:h-11">
+        <div className="grid grid-cols-5 h-15 mobile-landscape-bottom-nav">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
@@ -1006,12 +1045,12 @@ export default function App() {
                 type="button"
                 onClick={() => handleSelectNav(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex flex-col max-lg:landscape:flex-row items-center justify-center gap-0.5 max-lg:landscape:gap-1.5 min-h-[44px] transition-colors active:bg-slate-50 ${
+                className={`relative flex flex-col mobile-landscape-nav-item items-center justify-center gap-0.5 min-h-[44px] transition-colors active:bg-slate-50 ${
                   active ? 'text-teal-700' : 'text-slate-500'
                 }`}
               >
                 <span className="relative">
-                  <Icon className="w-5 h-5 max-lg:landscape:w-4 max-lg:landscape:h-4" strokeWidth={active ? 2.25 : 1.75} />
+                  <Icon className="w-5 h-5 mobile-landscape-nav-icon" strokeWidth={active ? 2.25 : 1.75} />
                   {item.id === 'inventory' && lowStockCount > 0 && (
                     <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-600 text-white text-[9px] font-mono font-bold flex items-center justify-center">
                       {lowStockCount}
@@ -1019,7 +1058,7 @@ export default function App() {
                   )}
                 </span>
                 <span
-                  className={`text-[10px] max-lg:landscape:text-xs leading-tight whitespace-nowrap ${
+                  className={`text-[10px] mobile-landscape-nav-label leading-tight whitespace-nowrap ${
                     active ? 'font-semibold text-teal-800' : 'font-medium text-slate-500'
                   }`}
                 >
