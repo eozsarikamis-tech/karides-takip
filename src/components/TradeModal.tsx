@@ -1,9 +1,12 @@
 import React, { useMemo, useState } from 'react';
 import {
   type Colony,
+  formatUnitShort,
   type InventoryItem,
+  isSmallMassUnit,
   type PurchaseShortcut,
-  SARF_CATEGORIES,
+  SARF_UNIT_OPTIONS,
+  type SarfUnit,
   SHIPPING_METHOD_OPTIONS,
   type ShippingMethod,
   type Transaction,
@@ -23,6 +26,7 @@ import {
   findStraforInventoryItem,
   formatNumber,
   formatTRY,
+  getAllSarfCategories,
   getAllSpeciesGroups,
   getColonyCostMetrics,
   getInventoryItemCostMetrics,
@@ -45,8 +49,7 @@ interface TradeModalProps {
 }
 
 const CUSTOM_GROUP_OPTION = '__custom__';
-const MANUAL_SARF_UNITS = ['gr', 'ml', 'L', 'adet'] as const;
-type ManualSarfUnit = (typeof MANUAL_SARF_UNITS)[number];
+const CUSTOM_SARF_CATEGORY_OPTION = '__custom_sarf_category__';
 
 const SALE_OPTIONS: Array<{ value: TransactionType; label: string }> = [
   { value: 'sale_livestock', label: 'Canlı Satışı' },
@@ -71,6 +74,7 @@ export function TradeModal({
 }: TradeModalProps) {
   const sarfItems = useMemo(() => inventory.filter((i) => i.itemType === 'sarf'), [inventory]);
   const allGroups = useMemo(() => getAllSpeciesGroups(colonies), [colonies]);
+  const allSarfCategories = useMemo(() => getAllSarfCategories(inventory), [inventory]);
 
   const initialTxType: TransactionType = mode === 'sale' ? 'sale_livestock' : 'buy_livestock';
   const firstCol = colonies[0] ?? null;
@@ -84,9 +88,13 @@ export function TradeModal({
   const [isCustomGroupMode, setIsCustomGroupMode] = useState(false);
   const [customGroupName, setCustomGroupName] = useState('');
 
-  // Manual consumable unit & category (for buying an unregistered sarf item)
-  const [manualSarfUnit, setManualSarfUnit] = useState<ManualSarfUnit>('gr');
-  const [manualSarfCategory, setManualSarfCategory] = useState<string>(SARF_CATEGORIES[0]);
+  // Manual consumable unit & dynamic category (for buying an unregistered sarf item)
+  const [manualSarfUnit, setManualSarfUnit] = useState<SarfUnit>('Gr');
+  const [manualSarfCategory, setManualSarfCategory] = useState<string>(allSarfCategories[0] ?? '');
+  const [isCustomSarfCategoryMode, setIsCustomSarfCategoryMode] = useState<boolean>(
+    allSarfCategories.length === 0
+  );
+  const [customSarfCategoryName, setCustomSarfCategoryName] = useState<string>('');
 
   const [itemLabel, setItemLabel] = useState<string>(firstCol?.name ?? '');
   const [quantity, setQuantity] = useState<number>(
@@ -239,16 +247,32 @@ export function TradeModal({
     } else if (nextType === 'sale_consumable' || nextType === 'buy_consumable') {
       const item = sarfItems.find((i) => i.id === inventoryItemId) ?? sarfItems[0] ?? null;
       const nextItemId = item?.id ?? '';
-      const q =
-        item && (item.unit === 'g' || item.unit === 'gr' || item.unit === 'ml')
+      const q = item
+        ? isSmallMassUnit(item.unit)
           ? nextType === 'sale_consumable'
             ? Math.min(20, Math.max(1, item.quantity))
             : 100
+          : 1
+        : isSmallMassUnit(manualSarfUnit)
+          ? 100
           : 1;
       setInventoryItemId(nextItemId);
       setColonyId('');
       setGenus('Genel');
       setItemLabel(item?.name ?? '');
+      if (!nextItemId && nextType === 'buy_consumable') {
+        if (allSarfCategories.length > 0) {
+          setManualSarfCategory(allSarfCategories[0]);
+          setIsCustomSarfCategoryMode(false);
+        } else {
+          setManualSarfCategory('');
+          setIsCustomSarfCategoryMode(true);
+        }
+        setCustomSarfCategoryName('');
+      } else {
+        setIsCustomSarfCategoryMode(false);
+        setCustomSarfCategoryName('');
+      }
       setQuantity(q);
       setTotalAmount(0);
     } else {
@@ -298,18 +322,38 @@ export function TradeModal({
     }
   };
 
+  const handleSarfCategoryChange = (value: string) => {
+    if (value === CUSTOM_SARF_CATEGORY_OPTION) {
+      setIsCustomSarfCategoryMode(true);
+      setCustomSarfCategoryName('');
+    } else {
+      setIsCustomSarfCategoryMode(false);
+      setCustomSarfCategoryName('');
+      setManualSarfCategory(value);
+    }
+  };
+
   const handleSarfChange = (nextItemId: string) => {
     setInventoryItemId(nextItemId);
     if (!nextItemId) {
       // Switching to "Envanter dışı (manuel giriş)" in buy mode
       setItemLabel('');
-      setManualSarfUnit('gr');
-      setManualSarfCategory(SARF_CATEGORIES[0]);
+      setManualSarfUnit('Gr');
+      if (allSarfCategories.length > 0) {
+        setManualSarfCategory(allSarfCategories[0]);
+        setIsCustomSarfCategoryMode(false);
+      } else {
+        setManualSarfCategory('');
+        setIsCustomSarfCategoryMode(true);
+      }
+      setCustomSarfCategoryName('');
       setQuantity(100);
       setTotalAmount(0);
       return;
     }
 
+    setIsCustomSarfCategoryMode(false);
+    setCustomSarfCategoryName('');
     const item = sarfItems.find((i) => i.id === nextItemId);
     if (!item) return;
     setItemLabel(item.name);
@@ -332,8 +376,16 @@ export function TradeModal({
         : genus.trim()
       : selectedColony?.genus ?? genus.trim();
 
+    const resolvedSarfCategory = isBuyingNewSarf
+      ? (isCustomSarfCategoryMode || allSarfCategories.length === 0
+          ? customSarfCategoryName
+          : manualSarfCategory
+        ).trim()
+      : '';
+
     if (!itemLabel.trim()) return;
     if (isBuyingNewSpecies && !resolvedGroup) return;
+    if (isBuyingNewSarf && !resolvedSarfCategory) return;
 
     setSaving(true);
     try {
@@ -357,7 +409,7 @@ export function TradeModal({
       if (isBuyingNewSarf) {
         await createInventoryItem(uid, {
           itemType: 'sarf',
-          category: manualSarfCategory,
+          category: resolvedSarfCategory,
           name: itemLabel.trim(),
           quantity,
           unit: manualSarfUnit,
@@ -370,7 +422,9 @@ export function TradeModal({
         });
       }
 
-      const activeUnit = isBuyingNewSarf ? manualSarfUnit : selectedSarf?.unit;
+      const activeUnit = formatUnitShort(
+        isBuyingNewSarf ? manualSarfUnit : selectedSarf?.unit ?? ''
+      );
       const label =
         isConsumable && activeUnit && !itemLabel.includes(`(${quantity} ${activeUnit})`)
           ? `${itemLabel.trim()} (${quantity} ${activeUnit})`
@@ -652,7 +706,7 @@ export function TradeModal({
                     )}
                     {sarfItems.map((item) => (
                       <option key={item.id} value={item.id}>
-                        {item.name} (Stok: {item.quantity} {item.unit})
+                        {item.name} (Stok: {item.quantity} {formatUnitShort(item.unit)})
                       </option>
                     ))}
                   </select>
@@ -660,39 +714,63 @@ export function TradeModal({
 
                 {/* Category & Unit selector when buying a new manual consumable */}
                 {isBuyingNewSarf && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Sarf Kategorisi
-                      </label>
-                      <select
-                        value={manualSarfCategory}
-                        onChange={(e) => setManualSarfCategory(e.target.value)}
-                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-teal-600"
-                      >
-                        {SARF_CATEGORIES.map((cat) => (
-                          <option key={cat} value={cat}>
-                            {cat}
-                          </option>
-                        ))}
-                      </select>
+                  <div className="space-y-3">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Sarf Kategorisi
+                        </label>
+                        <select
+                          value={
+                            isCustomSarfCategoryMode || allSarfCategories.length === 0
+                              ? CUSTOM_SARF_CATEGORY_OPTION
+                              : manualSarfCategory
+                          }
+                          onChange={(e) => handleSarfCategoryChange(e.target.value)}
+                          className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-teal-600"
+                        >
+                          {allSarfCategories.map((cat) => (
+                            <option key={cat} value={cat}>
+                              {cat}
+                            </option>
+                          ))}
+                          <option value={CUSTOM_SARF_CATEGORY_OPTION}>+ Diğer Sarf</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-medium text-slate-700 mb-1">
+                          Miktar Birimi
+                        </label>
+                        <select
+                          value={manualSarfUnit}
+                          onChange={(e) => setManualSarfUnit(e.target.value as SarfUnit)}
+                          className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-teal-600"
+                        >
+                          {SARF_UNIT_OPTIONS.map((u) => (
+                            <option key={u.value} value={u.value}>
+                              {u.label}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                     </div>
-                    <div>
-                      <label className="block text-xs font-medium text-slate-700 mb-1">
-                        Miktar Birimi
-                      </label>
-                      <select
-                        value={manualSarfUnit}
-                        onChange={(e) => setManualSarfUnit(e.target.value as ManualSarfUnit)}
-                        className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-teal-600"
-                      >
-                        {MANUAL_SARF_UNITS.map((u) => (
-                          <option key={u} value={u}>
-                            {u}
-                          </option>
-                        ))}
-                      </select>
-                    </div>
+
+                    {(isCustomSarfCategoryMode || allSarfCategories.length === 0) && (
+                      <div>
+                        <label className="block text-xs font-medium text-teal-800 mb-1">
+                          Yeni Sarf Kategorisi Adı
+                        </label>
+                        <input
+                          required
+                          autoFocus
+                          maxLength={40}
+                          value={customSarfCategoryName}
+                          onChange={(e) => setCustomSarfCategoryName(formatInputTitleCase(e))}
+                          placeholder="Örn: Yem, Mineral, Aktif Toprak, Paketleme"
+                          className="w-full px-3 py-2 text-sm border border-teal-400 rounded-lg focus:outline-none focus:border-teal-700"
+                        />
+                      </div>
+                    )}
                   </div>
                 )}
               </div>
@@ -731,9 +809,9 @@ export function TradeModal({
                 <label className="block text-xs font-medium text-slate-700 mb-1">
                   Miktar{' '}
                   {isBuyingNewSarf
-                    ? `(${manualSarfUnit})`
+                    ? `(${formatUnitShort(manualSarfUnit)})`
                     : isConsumable && selectedSarf
-                    ? `(${selectedSarf.unit})`
+                    ? `(${formatUnitShort(selectedSarf.unit)})`
                     : ''}
                 </label>
                 <input
@@ -846,7 +924,8 @@ export function TradeModal({
                           </label>
                           {selectedStraforItem && (
                             <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                              Stok: {selectedStraforItem.quantity} {selectedStraforItem.unit}
+                              Stok: {selectedStraforItem.quantity}{' '}
+                              {formatUnitShort(selectedStraforItem.unit)}
                             </span>
                           )}
                         </div>
@@ -860,7 +939,9 @@ export function TradeModal({
                             <option value="">Manuel strafor birim fiyatı</option>
                             {sarfItems.map((item) => (
                               <option key={item.id} value={item.id}>
-                                {item.name} (₺{formatNumber(item.unitCost, item.unitCost % 1 === 0 ? 0 : 2)}/{item.unit})
+                                {item.name} (₺
+                                {formatNumber(item.unitCost, item.unitCost % 1 === 0 ? 0 : 2)}/
+                                {formatUnitShort(item.unit)})
                               </option>
                             ))}
                           </select>
@@ -886,7 +967,8 @@ export function TradeModal({
                           </label>
                           {selectedHeaterItem && (
                             <span className="text-[11px] font-mono tabular-nums text-slate-500">
-                              Stok: {selectedHeaterItem.quantity} {selectedHeaterItem.unit}
+                              Stok: {selectedHeaterItem.quantity}{' '}
+                              {formatUnitShort(selectedHeaterItem.unit)}
                             </span>
                           )}
                         </div>
@@ -900,7 +982,9 @@ export function TradeModal({
                             <option value="">Manuel ısıtıcı pet birim fiyatı</option>
                             {sarfItems.map((item) => (
                               <option key={item.id} value={item.id}>
-                                {item.name} (₺{formatNumber(item.unitCost, item.unitCost % 1 === 0 ? 0 : 2)}/{item.unit})
+                                {item.name} (₺
+                                {formatNumber(item.unitCost, item.unitCost % 1 === 0 ? 0 : 2)}/
+                                {formatUnitShort(item.unit)})
                               </option>
                             ))}
                           </select>
@@ -1065,7 +1149,7 @@ export function TradeModal({
                   {isBuyingNewSpecies
                     ? 'Yeni canlı türü tanımlanır ve stoğa eklenir'
                     : isBuyingNewSarf
-                      ? `Yeni sarf malzeme (${manualSarfUnit}) envantere eklenir`
+                      ? `Yeni sarf malzeme (${formatUnitShort(manualSarfUnit)}) envantere eklenir`
                       : txType === 'buy_livestock' && selectedColony
                         ? 'Canlı stoğuna otomatik eklenir'
                         : txType === 'buy_consumable' && selectedSarf

@@ -65,6 +65,20 @@ export function getAllSpeciesGroups(colonies: Colony[]): string[] {
   return [...DEFAULT_SPECIES_GROUPS, ...Array.from(custom).sort((a, b) => a.localeCompare(b, 'tr'))];
 }
 
+export function getAllSarfCategories(inventory: InventoryItem[]): string[] {
+  const seen = new Map<string, string>();
+  for (const item of inventory) {
+    if (item.itemType !== 'sarf') continue;
+    const cat = (item.category || '').trim();
+    if (!cat) continue;
+    const key = cat.toLocaleLowerCase('tr-TR');
+    if (!seen.has(key)) {
+      seen.set(key, cat);
+    }
+  }
+  return Array.from(seen.values()).sort((a, b) => a.localeCompare(b, 'tr'));
+}
+
 export interface UnitCostMetrics {
   totalBuyAmount: number;
   totalSaleAmount: number;
@@ -621,7 +635,10 @@ export interface ProductTradeSummary {
 
 function stripQuantitySuffix(label: string): string {
   return label
-    .replace(/\s*\(\s*\d+(?:[.,]\d+)?\s*(?:gr|g|ml|l|adet|paket|kutu)\s*\)\s*$/i, '')
+    .replace(
+      /\s*\(\s*\d+(?:[.,]\d+)?\s*(?:gram|gr|g|kilogram|kg|ml|litre|lt|l|adet|adt|ad|paket|kutu)\s*\)\s*$/i,
+      ''
+    )
     .replace(/\s*\(damızlık\)\s*$/i, '')
     .replace(/\s*\(genç damızlık\)\s*$/i, '')
     .trim();

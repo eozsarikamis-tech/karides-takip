@@ -3,9 +3,11 @@ import {
   type Colony,
   CONDITION_LABELS,
   DEMIRBAS_CATEGORIES,
+  formatUnitShort,
   type InventoryCondition,
   type InventoryItem,
-  SARF_CATEGORIES,
+  isSmallMassUnit,
+  SARF_UNIT_OPTIONS,
   type Transaction,
 } from '../types';
 import {
@@ -24,6 +26,7 @@ import {
   formatNumber,
   formatTRY,
   formatUnitCost,
+  getAllSarfCategories,
   getColonyCostMetrics,
   getInventoryItemCostMetrics,
   todayISO,
@@ -32,6 +35,8 @@ import {
 import { formatInputTitleCase } from '../utils/textFormat';
 import { CollapsibleCard, CollapsibleKpiCard } from './CollapsibleCard';
 import { Download, Pencil, Search, Trash2, X } from 'lucide-react';
+
+const CUSTOM_SARF_CATEGORY_OPTION = '__custom_sarf_category__';
 
 type InventoryTab = 'canli' | 'sarf' | 'demirbas';
 
@@ -47,10 +52,10 @@ interface InventoryViewProps {
 
 const DEFAULT_SARF: InventoryItemInput = {
   itemType: 'sarf',
-  category: SARF_CATEGORIES[0],
+  category: '',
   name: '',
   quantity: 100,
-  unit: 'g',
+  unit: 'Gr',
   minThreshold: 25,
   unitCost: 5,
   purchaseDate: todayISO(),
@@ -89,9 +94,15 @@ export function InventoryView({
   const [modalOpen, setModalOpen] = useState(false);
   const [editingItem, setEditingItem] = useState<InventoryItem | null>(null);
   const [form, setForm] = useState<InventoryItemInput>(DEFAULT_SARF);
+  const [isCustomSarfCategoryMode, setIsCustomSarfCategoryMode] = useState(false);
+  const [customSarfCategoryName, setCustomSarfCategoryName] = useState('');
   const [totalCost, setTotalCost] = useState<number>(0);
   const [saving, setSaving] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
+  const sarfItems = useMemo(() => inventory.filter((i) => i.itemType === 'sarf'), [inventory]);
+  const demirbasItems = useMemo(() => inventory.filter((i) => i.itemType === 'demirbas'), [inventory]);
+  const allSarfCategories = useMemo(() => getAllSarfCategories(inventory), [inventory]);
 
   const computedUnitCost =
     form.quantity > 0 && totalCost >= 0 ? Number((totalCost / form.quantity).toFixed(2)) : 0;
@@ -99,19 +110,21 @@ export function InventoryView({
   useEffect(() => {
     if (autoOpenCreate) {
       setEditingItem(null);
-      setForm(
-        activeTab === 'demirbas'
-          ? { ...DEFAULT_DEMIRBAS, unitCost: 0, purchaseDate: todayISO() }
-          : { ...DEFAULT_SARF, unitCost: 0, purchaseDate: todayISO() }
-      );
+      if (activeTab === 'demirbas') {
+        setForm({ ...DEFAULT_DEMIRBAS, unitCost: 0, purchaseDate: todayISO() });
+        setIsCustomSarfCategoryMode(false);
+        setCustomSarfCategoryName('');
+      } else {
+        const firstCat = allSarfCategories[0] ?? '';
+        setForm({ ...DEFAULT_SARF, category: firstCat, unitCost: 0, purchaseDate: todayISO() });
+        setIsCustomSarfCategoryMode(allSarfCategories.length === 0);
+        setCustomSarfCategoryName('');
+      }
       setTotalCost(0);
       setModalOpen(true);
       onConsumeAutoOpen();
     }
-  }, [autoOpenCreate, activeTab, onConsumeAutoOpen]);
-
-  const sarfItems = useMemo(() => inventory.filter((i) => i.itemType === 'sarf'), [inventory]);
-  const demirbasItems = useMemo(() => inventory.filter((i) => i.itemType === 'demirbas'), [inventory]);
+  }, [autoOpenCreate, activeTab, allSarfCategories, onConsumeAutoOpen]);
 
   const metricsByColonyId = useMemo(() => {
     const map = new Map<string, ColonyCostMetrics>();
@@ -182,7 +195,7 @@ export function InventoryView({
       category: item.category,
       name: item.name,
       quantity: item.quantity,
-      unit: item.unit,
+      unit: item.itemType === 'sarf' ? formatUnitShort(item.unit) || 'Gr' : item.unit,
       minThreshold: item.minThreshold,
       unitCost: item.unitCost,
       purchaseDate: item.purchaseDate,
@@ -190,16 +203,42 @@ export function InventoryView({
       condition: item.condition,
       notes: item.notes,
     });
+    setIsCustomSarfCategoryMode(false);
+    setCustomSarfCategoryName('');
     setTotalCost(Number((item.quantity * item.unitCost).toFixed(2)));
     setModalOpen(true);
+  };
+
+  const handleSarfCategoryChange = (value: string) => {
+    if (value === CUSTOM_SARF_CATEGORY_OPTION) {
+      setIsCustomSarfCategoryMode(true);
+      setCustomSarfCategoryName('');
+    } else {
+      setIsCustomSarfCategoryMode(false);
+      setCustomSarfCategoryName('');
+      setForm((prev) => ({ ...prev, category: value }));
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!form.name.trim()) return;
+    const resolvedCategory =
+      form.itemType === 'sarf'
+        ? (isCustomSarfCategoryMode || allSarfCategories.length === 0
+            ? customSarfCategoryName
+            : form.category
+          ).trim()
+        : form.category.trim();
+    if (!resolvedCategory) return;
+
     setSaving(true);
     try {
-      const payload: InventoryItemInput = { ...form, unitCost: computedUnitCost };
+      const payload: InventoryItemInput = {
+        ...form,
+        category: resolvedCategory,
+        unitCost: computedUnitCost,
+      };
       if (editingItem) {
         await updateInventoryItem(editingItem.id, payload);
       } else {
@@ -212,8 +251,7 @@ export function InventoryView({
   };
 
   const handleQuickStep = async (item: InventoryItem, delta: number) => {
-    const step =
-      item.unit === 'g' || item.unit === 'gr' || item.unit === 'ml' ? delta * 10 : delta;
+    const step = isSmallMassUnit(item.unit) ? delta * 10 : delta;
     const nextQty = Math.max(0, Number((item.quantity + step).toFixed(2)));
     await adjustInventoryQuantity(item.id, nextQty);
   };
@@ -259,7 +297,20 @@ export function InventoryView({
     downloadCsv(`KaridesHane_Tum_Envanter_${todayISO()}.csv`, headers, [...liveRows, ...itemRows]);
   };
 
-  const categories = form.itemType === 'sarf' ? SARF_CATEGORIES : DEMIRBAS_CATEGORIES;
+  const sarfUnitOptions = useMemo(() => {
+    const base: Array<{ value: string; label: string }> = SARF_UNIT_OPTIONS.map((u) => ({
+      value: u.value,
+      label: u.label,
+    }));
+    if (
+      form.itemType === 'sarf' &&
+      form.unit &&
+      !base.some((u) => u.value === form.unit)
+    ) {
+      return [...base, { value: form.unit, label: formatUnitShort(form.unit) }];
+    }
+    return base;
+  }, [form.itemType, form.unit]);
 
   return (
     <div className="space-y-5">
@@ -643,14 +694,15 @@ export function InventoryView({
                           </div>
                           <div className="font-mono tabular-nums text-[11px] text-slate-500">
                             <span className={unitCostColor}>
-                              Maliyet {formatUnitCost(costMetrics)}/{item.unit}
+                              Maliyet {formatUnitCost(costMetrics)}/{formatUnitShort(item.unit)}
                             </span>
                             {' · '}Alış ₺
                             {formatNumber(item.unitCost, item.unitCost % 1 === 0 ? 0 : 2)}
                           </div>
                           {item.itemType === 'sarf' ? (
                             <div className={isLow ? 'text-amber-700 font-medium' : 'text-emerald-700'}>
-                              {isLow ? 'Kritik' : 'Yeterli'} · Eşik {item.minThreshold} {item.unit}
+                              {isLow ? 'Kritik' : 'Yeterli'} · Eşik {item.minThreshold}{' '}
+                              {formatUnitShort(item.unit)}
                             </div>
                           ) : (
                             <div className="text-slate-600">
@@ -675,7 +727,7 @@ export function InventoryView({
                                 isLow ? 'text-amber-700' : 'text-slate-900'
                               }`}
                             >
-                              {formatNumber(item.quantity)} {item.unit}
+                              {formatNumber(item.quantity)} {formatUnitShort(item.unit)}
                             </span>
                             <button
                               type="button"
@@ -688,7 +740,7 @@ export function InventoryView({
                           </div>
                         ) : (
                           <span className="font-mono tabular-nums font-semibold text-slate-900 text-sm shrink-0">
-                            {formatNumber(item.quantity)} {item.unit}
+                            {formatNumber(item.quantity)} {formatUnitShort(item.unit)}
                           </span>
                         )}
                       </div>
@@ -759,7 +811,7 @@ export function InventoryView({
                                   isLow ? 'text-amber-700' : 'text-slate-900'
                                 }`}
                               >
-                                {formatNumber(item.quantity)} {item.unit}
+                                {formatNumber(item.quantity)} {formatUnitShort(item.unit)}
                               </span>
                               <button
                                 type="button"
@@ -772,7 +824,7 @@ export function InventoryView({
                             </div>
                           ) : (
                             <span className="font-mono tabular-nums font-semibold text-slate-900">
-                              {formatNumber(item.quantity)} {item.unit}
+                              {formatNumber(item.quantity)} {formatUnitShort(item.unit)}
                             </span>
                           )}
                         </td>
@@ -781,11 +833,11 @@ export function InventoryView({
                           {item.itemType === 'sarf' ? (
                             isLow ? (
                               <span className="text-amber-700 font-medium">
-                                Kritik · Eşik {item.minThreshold} {item.unit}
+                                Kritik · Eşik {item.minThreshold} {formatUnitShort(item.unit)}
                               </span>
                             ) : (
                               <span className="text-emerald-700">
-                                Yeterli · Eşik {item.minThreshold} {item.unit}
+                                Yeterli · Eşik {item.minThreshold} {formatUnitShort(item.unit)}
                               </span>
                             )
                           ) : (
@@ -908,7 +960,15 @@ export function InventoryView({
                 <button
                   type="button"
                   onClick={() => {
-                    setForm({ ...DEFAULT_SARF, unitCost: 0, purchaseDate: todayISO() });
+                    const firstCat = allSarfCategories[0] ?? '';
+                    setForm({
+                      ...DEFAULT_SARF,
+                      category: firstCat,
+                      unitCost: 0,
+                      purchaseDate: todayISO(),
+                    });
+                    setIsCustomSarfCategoryMode(allSarfCategories.length === 0);
+                    setCustomSarfCategoryName('');
                     setTotalCost(0);
                   }}
                   className={`py-1.5 text-xs font-medium rounded-md ${
@@ -921,6 +981,8 @@ export function InventoryView({
                   type="button"
                   onClick={() => {
                     setForm({ ...DEFAULT_DEMIRBAS, unitCost: 0, purchaseDate: todayISO() });
+                    setIsCustomSarfCategoryMode(false);
+                    setCustomSarfCategoryName('');
                     setTotalCost(0);
                   }}
                   className={`py-1.5 text-xs font-medium rounded-md ${
@@ -937,18 +999,39 @@ export function InventoryView({
             <form onSubmit={handleSave} className="space-y-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Kategori</label>
-                  <select
-                    value={form.category}
-                    onChange={(e) => setForm({ ...form, category: e.target.value })}
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
-                  >
-                    {categories.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat}
-                      </option>
-                    ))}
-                  </select>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {form.itemType === 'sarf' ? 'Sarf Kategorisi' : 'Kategori'}
+                  </label>
+                  {form.itemType === 'sarf' ? (
+                    <select
+                      value={
+                        isCustomSarfCategoryMode || allSarfCategories.length === 0
+                          ? CUSTOM_SARF_CATEGORY_OPTION
+                          : form.category
+                      }
+                      onChange={(e) => handleSarfCategoryChange(e.target.value)}
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-teal-600"
+                    >
+                      {allSarfCategories.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                      <option value={CUSTOM_SARF_CATEGORY_OPTION}>+ Diğer Sarf</option>
+                    </select>
+                  ) : (
+                    <select
+                      value={form.category}
+                      onChange={(e) => setForm({ ...form, category: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white"
+                    >
+                      {DEMIRBAS_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Alım Tarihi</label>
@@ -961,6 +1044,24 @@ export function InventoryView({
                   />
                 </div>
               </div>
+
+              {form.itemType === 'sarf' &&
+                (isCustomSarfCategoryMode || allSarfCategories.length === 0) && (
+                  <div>
+                    <label className="block text-xs font-medium text-teal-800 mb-1">
+                      Yeni Sarf Kategorisi Adı
+                    </label>
+                    <input
+                      required
+                      autoFocus
+                      maxLength={40}
+                      value={customSarfCategoryName}
+                      onChange={(e) => setCustomSarfCategoryName(formatInputTitleCase(e))}
+                      placeholder="Örn: Yem, Mineral, Aktif Toprak, Paketleme"
+                      className="w-full px-3 py-2 text-sm border border-teal-400 rounded-lg focus:outline-none focus:border-teal-700"
+                    />
+                  </div>
+                )}
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Ürün / Ekipman Adı</label>
@@ -980,7 +1081,9 @@ export function InventoryView({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Miktar</label>
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    Miktar {form.unit ? `(${formatUnitShort(form.unit)})` : ''}
+                  </label>
                   <input
                     type="number"
                     min={0}
@@ -992,15 +1095,31 @@ export function InventoryView({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-medium text-slate-700 mb-1">Birim</label>
-                  <input
-                    required
-                    maxLength={20}
-                    value={form.unit}
-                    onChange={(e) => setForm({ ...form, unit: e.target.value })}
-                    placeholder="gr, ml, L, adet"
-                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
-                  />
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    {form.itemType === 'sarf' ? 'Miktar Birimi' : 'Birim'}
+                  </label>
+                  {form.itemType === 'sarf' ? (
+                    <select
+                      value={form.unit}
+                      onChange={(e) => setForm({ ...form, unit: e.target.value })}
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg bg-white focus:outline-none focus:border-teal-600"
+                    >
+                      {sarfUnitOptions.map((u) => (
+                        <option key={u.value} value={u.value}>
+                          {u.label}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      required
+                      maxLength={20}
+                      value={form.unit}
+                      onChange={(e) => setForm({ ...form, unit: formatInputTitleCase(e) })}
+                      placeholder="Adet"
+                      className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                    />
+                  )}
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
@@ -1036,7 +1155,7 @@ export function InventoryView({
               {form.itemType === 'sarf' ? (
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">
-                    Kritik Stok Eşiği ({form.unit})
+                    Kritik Stok Eşiği ({formatUnitShort(form.unit)})
                   </label>
                   <input
                     type="number"

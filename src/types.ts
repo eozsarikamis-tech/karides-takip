@@ -155,16 +155,31 @@ export const TX_TYPE_LABELS: Record<TransactionType, string> = {
   operating_expense: 'İşletme Gideri',
 };
 
-export const SARF_CATEGORIES = [
-  'Yem & Takviye',
-  'Mineral / GH+',
-  'Aktif Toprak (Soil)',
-  'Test Kiti & Ölçüm',
-  'Su Düzenleyici',
-  'Yaprak & Kozalak',
-  'Kargo & Paketleme',
-  'Diğer Sarf',
+export const SARF_UNIT_OPTIONS = [
+  { value: 'Gr', label: 'Gram', short: 'Gr' },
+  { value: 'Lt', label: 'Litre', short: 'Lt' },
+  { value: 'Ad', label: 'Adet', short: 'Ad' },
+  { value: 'Kg', label: 'Kilogram', short: 'Kg' },
 ] as const;
+
+export type SarfUnit = (typeof SARF_UNIT_OPTIONS)[number]['value'];
+
+export function formatUnitShort(unit: string): string {
+  const trimmed = (unit || '').trim();
+  if (!trimmed) return '';
+  const lower = trimmed.toLocaleLowerCase('tr-TR');
+  if (lower === 'g' || lower === 'gr' || lower === 'gram') return 'Gr';
+  if (lower === 'l' || lower === 'lt' || lower === 'litre') return 'Lt';
+  if (lower === 'ad' || lower === 'adt' || lower === 'adet') return 'Ad';
+  if (lower === 'kg' || lower === 'kilogram') return 'Kg';
+  if (lower === 'ml') return 'Ml';
+  return trimmed.charAt(0).toLocaleUpperCase('tr-TR') + trimmed.slice(1);
+}
+
+export function isSmallMassUnit(unit: string): boolean {
+  const lower = (unit || '').trim().toLocaleLowerCase('tr-TR');
+  return lower === 'g' || lower === 'gr' || lower === 'gram' || lower === 'ml';
+}
 
 export const DEMIRBAS_CATEGORIES = [
   'Akvaryum Tankı',
