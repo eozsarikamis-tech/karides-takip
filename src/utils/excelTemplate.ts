@@ -17,6 +17,7 @@ import type {
   TransactionInput,
 } from '../services/hatcheryService';
 import { getTransactionShippingCollected, todayISO } from './analytics';
+import { toTurkishTitleCase } from './textFormat';
 
 export interface ParsedExcelImport {
   fileName: string;
@@ -304,7 +305,8 @@ export function downloadExcelTemplate(params: {
     'Alınan Kargo (TL)',
     'Ödenen Kargo (TL)',
     'Strafor / Isıtıcı (TL)',
-    'Karşı Taraf',
+    'Kimden Alındı',
+    'Kime Satıldı',
     'Not',
   ];
 
@@ -325,7 +327,8 @@ export function downloadExcelTemplate(params: {
           getTransactionShippingCollected(t),
           t.shippingCost ?? 0,
           t.packagingCost ?? 0,
-          t.counterparty,
+          t.direction === 'expense' ? t.purchaseSource || t.counterparty || '' : '',
+          t.direction === 'income' ? t.counterparty : '',
           t.notes,
         ];
       });
@@ -342,7 +345,8 @@ export function downloadExcelTemplate(params: {
         0,
         0,
         0,
-        'Örnek Tedarikçi',
+        'Örnek Üretici',
+        '',
         '[ÖRNEK] Kendi verilerinizi alta ekleyebilirsiniz, [ÖRNEK] satırlar otomatik atlanır.',
       ],
       [
@@ -356,7 +360,8 @@ export function downloadExcelTemplate(params: {
         150,
         120,
         25,
-        'Örnek Müşteri',
+        '',
+        'Örnek Alıcı',
         '[ÖRNEK] Birim fiyat toplam fiyattan otomatik hesaplanır.',
       ],
       [
@@ -371,6 +376,7 @@ export function downloadExcelTemplate(params: {
         0,
         0,
         'Ambalaj Tedarik',
+        '',
         '[ÖRNEK] Sarf malzeme alım örneği.',
       ],
       [
@@ -385,6 +391,7 @@ export function downloadExcelTemplate(params: {
         0,
         0,
         'Sabit Gider',
+        '',
         '[ÖRNEK] Sabit işletme gideri örneği.',
       ],
     ];
@@ -401,6 +408,7 @@ export function downloadExcelTemplate(params: {
     { wch: 24 },
     { wch: 17 },
     { wch: 17 },
+    { wch: 20 },
     { wch: 20 },
     { wch: 20 },
     { wch: 42 },
@@ -572,6 +580,14 @@ export function downloadExcelTemplate(params: {
       'Gönderim Şekli (Satışlar)',
       'Elden · Kargo · Kargo + Strafor · Kargo + Strafor + Isıtıcı Pet (Alış/Gider için boş bırakın)',
     ],
+    [
+      'Kimden Alındı (Alışlar)',
+      'Ürünün alındığı kişi, üretici, petshop veya tedarikçi adı (Satışlar için boş bırakın)',
+    ],
+    [
+      'Kime Satıldı (Satışlar)',
+      'Ürünün satıldığı alıcı, müşteri veya petshop adı (Alışlar için boş bırakın)',
+    ],
     ['Tür (Envanter)', 'Sarf veya Demirbaş'],
     ['Durum (Envanter)', 'Kullanımda · Yedek · Bakımda · Kullanım Dışı (boş bırakılırsa Kullanımda)'],
   ];
@@ -661,13 +677,13 @@ export async function parseExcelFileForImport(params: {
       }
 
       const candidate: ColonyInput = {
-        name,
-        genus,
+        name: toTurkishTitleCase(name),
+        genus: toTurkishTitleCase(genus),
         initialCount,
         currentCount,
         avgBuyPrice,
         targetSellPrice: 0,
-        notes,
+        notes: toTurkishTitleCase(notes),
       };
 
       const dupKey = colonyDupKey(candidate);
@@ -733,8 +749,8 @@ export async function parseExcelFileForImport(params: {
 
       const candidate: InventoryItemInput = {
         itemType,
-        category,
-        name,
+        category: toTurkishTitleCase(category),
+        name: toTurkishTitleCase(name),
         quantity,
         unit,
         minThreshold,
@@ -742,7 +758,7 @@ export async function parseExcelFileForImport(params: {
         purchaseDate: dateParsed.date,
         lifespanMonths,
         condition,
-        notes,
+        notes: toTurkishTitleCase(notes),
       };
 
       const dupKey = invDupKey(candidate);
@@ -868,25 +884,56 @@ export async function parseExcelFileForImport(params: {
             )
           : 0;
 
-      const counterparty = cleanText(
-        getField(row, ['Karşı Taraf', 'Karsi Taraf', 'Müşteri', 'Tedarikçi', 'Counterparty'])
-      );
+      const counterparty = isIncome
+        ? cleanText(
+            getField(row, [
+              'Kime Satıldı',
+              'Kime Satildi',
+              'Alıcı',
+              'Alici',
+              'Müşteri',
+              'Musteri',
+              'Karşı Taraf',
+              'Karsi Taraf',
+              'Counterparty',
+            ])
+          )
+        : '';
+      const purchaseSource = !isIncome
+        ? cleanText(
+            getField(row, [
+              'Kimden Alındı',
+              'Kimden Alindi',
+              'Nereden Alındı',
+              'Nereden Alindi',
+              'Alım Yeri',
+              'Alim Yeri',
+              'Tedarikçi',
+              'Tedarikci',
+              'Karşı Taraf',
+              'Karsi Taraf',
+              'Kaynak',
+              'PurchaseSource',
+            ])
+          )
+        : '';
 
       const candidate: TransactionInput = {
         txType,
         date: dateParsed.date,
         colonyId: '',
-        itemLabel,
-        genus,
+        itemLabel: toTurkishTitleCase(itemLabel),
+        genus: toTurkishTitleCase(genus),
         quantity,
         unitPrice,
         totalAmount,
-        counterparty,
+        counterparty: toTurkishTitleCase(counterparty),
+        purchaseSource: toTurkishTitleCase(purchaseSource),
         shippingMethod,
         shippingCost,
         packagingCost,
         shippingFeeCollected,
-        notes,
+        notes: toTurkishTitleCase(notes),
       };
 
       const dupKey = txDupKey(candidate);

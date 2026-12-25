@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import {
   type Colony,
   type InventoryItem,
+  type PurchaseShortcut,
   SARF_CATEGORIES,
   SHIPPING_METHOD_OPTIONS,
   type ShippingMethod,
@@ -27,6 +28,8 @@ import {
   getInventoryItemCostMetrics,
   todayISO,
 } from '../utils/analytics';
+import { formatInputTitleCase } from '../utils/textFormat';
+import { PurchaseSourceField } from './PurchaseSourceField';
 import { X } from 'lucide-react';
 
 export type TradeModalMode = 'buy' | 'sale';
@@ -37,6 +40,7 @@ interface TradeModalProps {
   colonies: Colony[];
   inventory: InventoryItem[];
   transactions: Transaction[];
+  purchaseShortcuts: PurchaseShortcut[];
   onClose: () => void;
 }
 
@@ -56,7 +60,15 @@ const BUY_OPTIONS: Array<{ value: TransactionType; label: string }> = [
   { value: 'operating_expense', label: 'İşletme Gideri' },
 ];
 
-export function TradeModal({ mode, uid, colonies, inventory, transactions, onClose }: TradeModalProps) {
+export function TradeModal({
+  mode,
+  uid,
+  colonies,
+  inventory,
+  transactions,
+  purchaseShortcuts,
+  onClose,
+}: TradeModalProps) {
   const sarfItems = useMemo(() => inventory.filter((i) => i.itemType === 'sarf'), [inventory]);
   const allGroups = useMemo(() => getAllSpeciesGroups(colonies), [colonies]);
 
@@ -83,6 +95,7 @@ export function TradeModal({ mode, uid, colonies, inventory, transactions, onClo
   const [totalAmount, setTotalAmount] = useState<number>(0);
   const [date, setDate] = useState<string>(todayISO());
   const [counterparty, setCounterparty] = useState<string>('');
+  const [purchaseSource, setPurchaseSource] = useState<string>('');
   const [shippingMethod, setShippingMethod] = useState<ShippingMethod>(
     mode === 'sale' ? 'elden' : ''
   );
@@ -373,7 +386,8 @@ export function TradeModal({ mode, uid, colonies, inventory, transactions, onClo
         quantity,
         unitPrice: computedUnitPrice,
         totalAmount,
-        counterparty,
+        counterparty: mode === 'sale' ? counterparty : '',
+        purchaseSource: mode === 'buy' ? purchaseSource : '',
         shippingMethod: mode === 'sale' ? shippingMethod : '',
         shippingCost: mode === 'sale' ? effectiveShippingFee : 0,
         packagingCost: mode === 'sale' ? effectivePackagingCost : 0,
@@ -612,7 +626,7 @@ export function TradeModal({ mode, uid, colonies, inventory, transactions, onClo
                       autoFocus
                       maxLength={40}
                       value={customGroupName}
-                      onChange={(e) => setCustomGroupName(e.target.value)}
+                      onChange={(e) => setCustomGroupName(formatInputTitleCase(e))}
                       placeholder="Örn: Sulawesi, Vatoz, Salyangoz, Kerevit"
                       className="w-full px-3 py-2 text-sm border border-teal-400 rounded-lg focus:outline-none focus:border-teal-700"
                     />
@@ -696,7 +710,7 @@ export function TradeModal({ mode, uid, colonies, inventory, transactions, onClo
                 required
                 maxLength={100}
                 value={itemLabel}
-                onChange={(e) => setItemLabel(e.target.value)}
+                onChange={(e) => setItemLabel(formatInputTitleCase(e))}
                 placeholder={
                   isBuyingNewSpecies
                     ? 'Örn: Sulawesi Cardinal, L144 Vatoz, Red Pinto'
@@ -922,8 +936,43 @@ export function TradeModal({ mode, uid, colonies, inventory, transactions, onClo
               </div>
             )}
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <div>
+            {mode === 'sale' && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="block text-xs font-medium text-slate-700">
+                    Kime Satıldı
+                  </label>
+                  {counterparty.trim() && (
+                    <button
+                      type="button"
+                      onClick={() => setCounterparty('')}
+                      className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                    >
+                      Temizle
+                    </button>
+                  )}
+                </div>
+                <input
+                  maxLength={80}
+                  value={counterparty}
+                  onChange={(e) => setCounterparty(formatInputTitleCase(e))}
+                  placeholder="Alıcı / müşteri, hobici veya petshop adı yazın..."
+                  className="w-full min-h-[42px] sm:min-h-0 px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
+                />
+              </div>
+            )}
+
+            {mode === 'buy' && (
+              <PurchaseSourceField
+                uid={uid}
+                value={purchaseSource}
+                onChange={setPurchaseSource}
+                shortcuts={purchaseShortcuts}
+              />
+            )}
+
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+              <div className="sm:col-span-5">
                 <label className="block text-xs font-medium text-slate-700 mb-1">Tarih</label>
                 <input
                   type="date"
@@ -933,29 +982,16 @@ export function TradeModal({ mode, uid, colonies, inventory, transactions, onClo
                   className="w-full px-3 py-2 text-sm font-mono border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  {mode === 'sale' ? 'Alıcı / Müşteri' : 'Satıcı / Tedarikçi'}
-                </label>
+              <div className="sm:col-span-7">
+                <label className="block text-xs font-medium text-slate-700 mb-1">Not</label>
                 <input
-                  maxLength={80}
-                  value={counterparty}
-                  onChange={(e) => setCounterparty(e.target.value)}
-                  placeholder="İsteğe bağlı"
+                  maxLength={400}
+                  value={notes}
+                  onChange={(e) => setNotes(formatInputTitleCase(e))}
+                  placeholder="İsteğe bağlı açıklama"
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
                 />
               </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 mb-1">Not</label>
-              <input
-                maxLength={400}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="İsteğe bağlı açıklama"
-                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
-              />
             </div>
 
             {mode === 'sale' ? (

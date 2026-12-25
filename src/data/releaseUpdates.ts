@@ -4,8 +4,8 @@ export interface ReleaseUpdateItem {
   description: string;
 }
 
-export const APP_UPDATE_VERSION = '2026.12.11-3';
-export const APP_UPDATE_DATE_LABEL = '11 Ara 2026';
+export const APP_UPDATE_VERSION = '2026.12.25-3';
+export const APP_UPDATE_DATE_LABEL = '25 Ara 2026';
 
 export function getReleaseUpdates(canUseGoogleDrive: boolean): ReleaseUpdateItem[] {
   const driveUpdate: ReleaseUpdateItem[] = canUseGoogleDrive
@@ -20,6 +20,18 @@ export function getReleaseUpdates(canUseGoogleDrive: boolean): ReleaseUpdateItem
     : [];
 
   return [
+    {
+      id: 'auto-turkish-title-case',
+      title: 'Otomatik Baş Harf Büyütme',
+      description:
+        'Uygulama içinde yazılan tüm metinler, kayıtlar ve Excel aktarımları Türkçe kurallarına uygun şekilde her kelimenin ilk harfi büyük olacak biçimde otomatik işlenir.',
+    },
+    {
+      id: 'bought-from-sold-to-tabs',
+      title: 'Kimden Alındı & Kime Satıldı Sekmeleri',
+      description:
+        'Alım kayıtlarında "Kimden Alındı", satış kayıtlarında "Kime Satıldı" girebilir; Alış & Satış ekranındaki ilgili sekmelerden kişi ve firmalara göre takip edebilirsiniz.',
+    },
     ...driveUpdate,
     {
       id: 'hongsloi-icon',

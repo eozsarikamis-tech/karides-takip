@@ -153,6 +153,7 @@ export function computeHatcheryDataFingerprint(
       t.unitPrice,
       t.totalAmount,
       t.counterparty,
+      t.purchaseSource ?? '',
       t.shippingMethod ?? '',
       t.shippingCost ?? 0,
       t.packagingCost ?? 0,
@@ -217,7 +218,8 @@ export function buildTransactionsCsvContent(transactions: Transaction[]): string
     'Alınan Kargo (TL)',
     'Ödenen Kargo (TL)',
     'Strafor / Isıtıcı (TL)',
-    'Karşı Taraf',
+    'Kimden Alındı',
+    'Kime Satıldı',
     'Not',
   ];
   const sorted = [...transactions].sort(
@@ -236,7 +238,8 @@ export function buildTransactionsCsvContent(transactions: Transaction[]): string
     getTransactionShippingCollected(t),
     t.shippingCost ?? 0,
     t.packagingCost ?? 0,
-    t.counterparty,
+    t.direction === 'expense' ? t.purchaseSource || t.counterparty || '' : '',
+    t.direction === 'income' ? t.counterparty : '',
     t.notes,
   ]);
   return (

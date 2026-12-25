@@ -15,6 +15,7 @@ import {
 import {
   getColoniesCollection,
   getInventoryCollection,
+  getPurchaseShortcutsCollection,
   getTransactionsCollection,
   getUserProfileDoc,
   seedSampleHatcheryData,
@@ -35,6 +36,7 @@ import type {
   FinanceTab,
   InventoryItem,
   NavSection,
+  PurchaseShortcut,
   Transaction,
   UserProfile,
 } from './types';
@@ -47,6 +49,7 @@ import { FinanceView } from './components/FinanceView';
 import { TradeModal, type TradeModalMode } from './components/TradeModal';
 import { DriveSyncModal } from './components/DriveSyncModal';
 import { ExcelImportModal } from './components/ExcelImportModal';
+import { ResetDataModal } from './components/ResetDataModal';
 import { PWAInstallButton } from './components/PWAInstallButton';
 import { OfflineBanner } from './components/OfflineBanner';
 import { UpdateNotificationToast } from './components/UpdateNotificationToast';
@@ -55,6 +58,7 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Box,
+  Database,
   FileSpreadsheet,
   Fish,
   HardDrive,
@@ -62,6 +66,7 @@ import {
   LogOut,
   Menu,
   Plus,
+  RotateCcw,
   TrendingUp,
   X,
 } from 'lucide-react';
@@ -113,8 +118,10 @@ export default function App() {
   const [colonies, setColonies] = useState<Colony[]>([]);
   const [inventory, setInventory] = useState<InventoryItem[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
+  const [purchaseShortcuts, setPurchaseShortcuts] = useState<PurchaseShortcut[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
   const [seeding, setSeeding] = useState(false);
+  const [seedNotice, setSeedNotice] = useState<string | null>(null);
 
   const [autoOpenFor, setAutoOpenFor] = useState<NavSection | null>(null);
   const [tradeModalMode, setTradeModalMode] = useState<TradeModalMode | null>(null);
@@ -124,6 +131,7 @@ export default function App() {
   const [driveModalOpen, setDriveModalOpen] = useState(false);
   const [driveModalInitialConfirm, setDriveModalInitialConfirm] = useState(false);
   const [excelModalOpen, setExcelModalOpen] = useState(false);
+  const [resetModalOpen, setResetModalOpen] = useState(false);
   const [driveSyncPrefs, setDriveSyncPrefs] = useState<DriveSyncPrefs>({
     lastSyncedHash: null,
     lastSyncedAt: null,
@@ -155,6 +163,7 @@ export default function App() {
         setColonies([]);
         setInventory([]);
         setTransactions([]);
+        setPurchaseShortcuts([]);
         setDataLoading(false);
         setDriveModalOpen(false);
         setExcelModalOpen(false);
@@ -187,6 +196,7 @@ export default function App() {
         setColonies([]);
         setInventory([]);
         setTransactions([]);
+        setPurchaseShortcuts([]);
         setDataLoading(false);
         setDriveModalOpen(false);
         setExcelModalOpen(false);
@@ -253,11 +263,22 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'transactions')
     );
 
+    const unsubShortcuts = onSnapshot(
+      query(getPurchaseShortcutsCollection(), limit(100)),
+      (snap) => {
+        setPurchaseShortcuts(
+          snap.docs.map((d) => ({ id: d.id, ...(d.data() as Omit<PurchaseShortcut, 'id'>) }))
+        );
+      },
+      (err) => handleFirestoreError(err, OperationType.LIST, 'purchaseShortcuts')
+    );
+
     return () => {
       unsubProfile();
       unsubColonies();
       unsubInv();
       unsubTxs();
+      unsubShortcuts();
     };
   }, [authReady, user]);
 
@@ -427,6 +448,13 @@ export default function App() {
     setExcelModalOpen(true);
   };
 
+  const openResetModal = () => {
+    setDriveModalOpen(false);
+    setExcelModalOpen(false);
+    setMobileMenuOpen(false);
+    setResetModalOpen(true);
+  };
+
   const handleToggleDriveAutoPrompt = (enabled: boolean) => {
     if (!user) return;
     const nextPrefs: DriveSyncPrefs = {
@@ -485,9 +513,16 @@ export default function App() {
   };
 
   const handleSeedSample = async () => {
+    if (seeding) return;
     setSeeding(true);
+    setSeedNotice(null);
+    setMobileMenuOpen(false);
     try {
-      await seedSampleHatcheryData(user.uid, Boolean(profile));
+      const res = await seedSampleHatcheryData(user.uid, Boolean(profile));
+      setSeedNotice(
+        `Test verisi eklendi: ${res.coloniesAdded} canlı, ${res.inventoryAdded} envanter, ${res.transactionsAdded} işlem ve ${res.shortcutsAdded} kısayol.`
+      );
+      setSection('overview');
     } finally {
       setSeeding(false);
     }
@@ -580,6 +615,25 @@ export default function App() {
             <span className="truncate">Excel Şablon &amp; Yükle</span>
           </button>
           <PWAInstallButton variant="sidebar" />
+          <button
+            type="button"
+            onClick={() => void handleSeedSample()}
+            disabled={seeding}
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-teal-800 bg-teal-50/70 hover:bg-teal-50 border border-teal-200 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <Database className="w-3.5 h-3.5 text-teal-700 shrink-0" />
+            <span className="truncate">
+              {seeding ? 'Test Verisi Ekleniyor...' : 'Yoğun Test Verisi Yükle'}
+            </span>
+          </button>
+          <button
+            type="button"
+            onClick={openResetModal}
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-700 bg-rose-50/70 hover:bg-rose-50 border border-rose-200 rounded-lg transition-colors whitespace-nowrap"
+          >
+            <RotateCcw className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+            <span className="truncate">Sıfırla</span>
+          </button>
           <div className="min-w-0 pt-1">
             <div className="text-xs font-semibold text-slate-900 truncate">
               {profile?.hatcheryName || user.displayName || 'Üretimhanem'}
@@ -676,6 +730,23 @@ export default function App() {
                 <span>Excel Şablon &amp; Yükle</span>
               </button>
               <PWAInstallButton variant="drawer" />
+              <button
+                type="button"
+                onClick={() => void handleSeedSample()}
+                disabled={seeding}
+                className="w-full min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium text-teal-800 bg-teal-50/70 active:bg-teal-100 border border-teal-200 disabled:opacity-60 rounded-xl"
+              >
+                <Database className="w-4 h-4 text-teal-700 shrink-0" />
+                <span>{seeding ? 'Test Verisi Ekleniyor...' : 'Yoğun Test Verisi Yükle'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={openResetModal}
+                className="w-full min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium text-rose-700 bg-rose-50/70 active:bg-rose-100 border border-rose-200 rounded-xl"
+              >
+                <RotateCcw className="w-4 h-4 text-rose-600 shrink-0" />
+                <span>Sıfırla</span>
+              </button>
               <div className="min-w-0">
                 <div className="text-xs font-semibold text-slate-900 truncate">
                   {profile?.hatcheryName || user.displayName || 'Üretimhanem'}
@@ -772,6 +843,24 @@ export default function App() {
         {/* Viewport Content (Extra bottom padding on mobile for fixed thumb tab bar) */}
         <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1360px] w-full mx-auto">
           <PWAInstallButton variant="banner" />
+          {seedNotice && (
+            <div className="mb-4 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-3 sm:px-4 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Database className="w-4 h-4 text-emerald-700 shrink-0" />
+                <p className="text-xs font-medium text-emerald-900 leading-relaxed">
+                  {seedNotice}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSeedNotice(null)}
+                aria-label="Bildirimi kapat"
+                className="min-w-[32px] min-h-[32px] flex items-center justify-center text-emerald-700 hover:bg-emerald-100 rounded-lg shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+          )}
           {showDriveReconnectBanner && (
             <div className="mb-4 bg-white border border-teal-200 rounded-xl px-3.5 py-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-start sm:items-center gap-2.5 min-w-0">
@@ -880,9 +969,11 @@ export default function App() {
               )}
               {section === 'finance' && (
                 <FinanceView
+                  uid={user.uid}
                   colonies={colonies}
                   inventory={inventory}
                   transactions={transactions}
+                  purchaseShortcuts={purchaseShortcuts}
                   activeTab={financeTab}
                   onTabChange={setFinanceTab}
                 />
@@ -939,6 +1030,7 @@ export default function App() {
           colonies={colonies}
           inventory={inventory}
           transactions={transactions}
+          purchaseShortcuts={purchaseShortcuts}
           onClose={() => setTradeModalMode(null)}
         />
       )}
@@ -1025,6 +1117,18 @@ export default function App() {
           inventory={inventory}
           transactions={transactions}
           onClose={() => setExcelModalOpen(false)}
+        />
+      )}
+
+      {resetModalOpen && (
+        <ResetDataModal
+          uid={user.uid}
+          colonyCount={colonies.length}
+          inventoryCount={inventory.length}
+          transactionCount={transactions.length}
+          shortcutCount={purchaseShortcuts.length}
+          onResetComplete={() => handleSelectNav('overview')}
+          onClose={() => setResetModalOpen(false)}
         />
       )}
 

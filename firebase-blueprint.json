@@ -358,6 +358,10 @@
           "type": "string",
           "maxLength": 80
         },
+        "purchaseSource": {
+          "type": "string",
+          "maxLength": 80
+        },
         "shippingMethod": {
           "type": "string",
           "maxLength": 30,
@@ -401,6 +405,82 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "PurchaseShortcut": {
+      "title": "PurchaseShortcut",
+      "description": "User-defined custom quick-pick shortcut for Kimden Alındı on purchases.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "label",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "WorkspaceSecuritySettings": {
+      "title": "WorkspaceSecuritySettings",
+      "description": "Shared hashed reset password guard (PBKDF2-SHA256) protecting full hatchery data resets.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "passwordHash": {
+          "type": "string",
+          "minLength": 64,
+          "maxLength": 128,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "passwordSalt": {
+          "type": "string",
+          "minLength": 16,
+          "maxLength": 64,
+          "pattern": "^[a-f0-9]+$"
+        },
+        "iterations": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "passwordHash",
+        "passwordSalt",
+        "iterations",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -423,6 +503,14 @@
     "/transactions/{txId}": {
       "schema": { "$ref": "#/entities/Transaction" },
       "description": "Financial purchase, sales, and expense records for P&L analysis."
+    },
+    "/purchaseShortcuts/{shortcutId}": {
+      "schema": { "$ref": "#/entities/PurchaseShortcut" },
+      "description": "Shared user-created quick-pick shortcuts for Kimden Alındı."
+    },
+    "/workspaceSettings/{settingId}": {
+      "schema": { "$ref": "#/entities/WorkspaceSecuritySettings" },
+      "description": "Shared workspace security configuration including PBKDF2 reset password guard."
     }
   }
 }

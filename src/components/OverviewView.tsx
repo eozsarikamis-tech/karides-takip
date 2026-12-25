@@ -112,7 +112,7 @@ export function OverviewView({
               disabled={seeding}
               className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
             >
-              {seeding ? 'Örnek veriler yükleniyor...' : 'Örnek Üretimhane Verisi Yükle'}
+              {seeding ? 'Test verileri yükleniyor...' : 'Yoğun Test Verisi Yükle'}
             </button>
           </div>
         </div>
@@ -511,6 +511,23 @@ export function OverviewView({
                             </span>
                           </>
                         )}
+                        {tx.direction === 'expense'
+                          ? (tx.purchaseSource || tx.counterparty) && (
+                              <>
+                                <span>·</span>
+                                <span className="text-teal-700 font-medium">
+                                  Kimden: {tx.purchaseSource || tx.counterparty}
+                                </span>
+                              </>
+                            )
+                          : tx.counterparty && (
+                              <>
+                                <span>·</span>
+                                <span className="text-slate-700 font-medium">
+                                  Kime: {tx.counterparty}
+                                </span>
+                              </>
+                            )}
                       </div>
                       {tx.quantity > 0 &&
                         (tx.txType === 'sale_livestock' ||
@@ -571,6 +588,17 @@ export function OverviewView({
                               {formatShippingAmountsTag(tx)}
                             </div>
                           )}
+                          {tx.direction === 'expense'
+                            ? (tx.purchaseSource || tx.counterparty) && (
+                                <div className="text-[11px] text-teal-700 font-medium truncate max-w-[180px]">
+                                  Kimden: {tx.purchaseSource || tx.counterparty}
+                                </div>
+                              )
+                            : tx.counterparty && (
+                                <div className="text-[11px] text-slate-600 font-medium truncate max-w-[180px]">
+                                  Kime: {tx.counterparty}
+                                </div>
+                              )}
                         </td>
                         <td
                           className={`py-2.5 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${

@@ -3,6 +3,7 @@ import {
   type Colony,
   type FinanceTab,
   type InventoryItem,
+  type PurchaseShortcut,
   SHIPPING_METHOD_LABELS,
   SHIPPING_METHOD_OPTIONS,
   type Transaction,
@@ -29,14 +30,18 @@ import {
   getTransactionShippingTotal,
   todayISO,
 } from '../utils/analytics';
+import { formatInputTitleCase } from '../utils/textFormat';
 import { CollapsibleCard } from './CollapsibleCard';
 import { MonthlyProfitView } from './MonthlyProfitView';
+import { PurchaseSourceField } from './PurchaseSourceField';
 import { Download, Pencil, Search, Trash2, X } from 'lucide-react';
 
 interface FinanceViewProps {
+  uid: string;
   colonies: Colony[];
   inventory: InventoryItem[];
   transactions: Transaction[];
+  purchaseShortcuts: PurchaseShortcut[];
   activeTab: FinanceTab;
   onTabChange: (tab: FinanceTab) => void;
 }
@@ -51,6 +56,7 @@ const DEFAULT_TX: TransactionInput = {
   unitPrice: 250,
   totalAmount: 2500,
   counterparty: '',
+  purchaseSource: '',
   shippingMethod: '',
   shippingCost: 0,
   packagingCost: 0,
@@ -59,9 +65,11 @@ const DEFAULT_TX: TransactionInput = {
 };
 
 export function FinanceView({
+  uid,
   colonies,
   inventory,
   transactions,
+  purchaseShortcuts,
   activeTab,
   onTabChange,
 }: FinanceViewProps) {
@@ -87,23 +95,25 @@ export function FinanceView({
   );
 
   const filteredTxs = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLocaleLowerCase('tr-TR');
     return transactions
       .filter((t) => (typeFilter === 'ALL' ? true : t.txType === typeFilter))
       .filter((t) => {
         if (!q) return true;
         const shipLabel = t.shippingMethod ? SHIPPING_METHOD_LABELS[t.shippingMethod] : '';
         return (
-          t.itemLabel.toLowerCase().includes(q) ||
-          t.counterparty.toLowerCase().includes(q) ||
-          t.notes.toLowerCase().includes(q) ||
-          shipLabel.toLowerCase().includes(q)
+          t.itemLabel.toLocaleLowerCase('tr-TR').includes(q) ||
+          t.counterparty.toLocaleLowerCase('tr-TR').includes(q) ||
+          (t.purchaseSource ?? '').toLocaleLowerCase('tr-TR').includes(q) ||
+          t.notes.toLocaleLowerCase('tr-TR').includes(q) ||
+          shipLabel.toLocaleLowerCase('tr-TR').includes(q)
         );
       })
       .sort((a, b) => b.date.localeCompare(a.date));
   }, [transactions, typeFilter, search]);
 
   const openEdit = (tx: Transaction) => {
+    const isSale = tx.direction === 'income';
     setEditingTx(tx);
     setForm({
       txType: tx.txType,
@@ -114,7 +124,8 @@ export function FinanceView({
       quantity: tx.quantity,
       unitPrice: tx.unitPrice,
       totalAmount: tx.totalAmount,
-      counterparty: tx.counterparty,
+      counterparty: isSale ? tx.counterparty : '',
+      purchaseSource: isSale ? '' : (tx.purchaseSource || tx.counterparty || '').trim(),
       shippingMethod: tx.shippingMethod ?? '',
       shippingCost: tx.shippingCost ?? 0,
       packagingCost: tx.packagingCost ?? 0,
@@ -159,6 +170,8 @@ export function FinanceView({
       txType,
       colonyId: isLivestock ? prev.colonyId : '',
       genus: isLivestock ? prev.genus : 'Genel',
+      counterparty: isSale ? prev.counterparty || prev.purchaseSource || '' : '',
+      purchaseSource: isSale ? '' : prev.purchaseSource || prev.counterparty || '',
       shippingMethod: isSale ? prev.shippingMethod || 'elden' : '',
       shippingCost: isSale ? prev.shippingCost ?? 0 : 0,
       packagingCost: isSale ? prev.packagingCost ?? 0 : 0,
@@ -194,7 +207,8 @@ export function FinanceView({
       'Gönderim',
       'Alınan Kargo (TL)',
       'Kargo Maliyeti (TL)',
-      'Karşı Taraf',
+      'Kimden Alındı',
+      'Kime Satıldı',
       'Not',
     ];
     const rows = filteredTxs.map((t) => [
@@ -209,7 +223,8 @@ export function FinanceView({
       t.shippingMethod ? SHIPPING_METHOD_LABELS[t.shippingMethod] : '',
       getTransactionShippingCollected(t),
       getTransactionShippingTotal(t),
-      t.counterparty,
+      t.direction === 'expense' ? (t.purchaseSource || t.counterparty || '') : '',
+      t.direction === 'income' ? t.counterparty : '',
       t.notes,
     ]);
     downloadCsv(`KaridesHane_Finans_${todayISO()}.csv`, headers, rows);
@@ -505,7 +520,7 @@ export function FinanceView({
               <input
                 type="text"
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(e) => setSearch(formatInputTitleCase(e))}
                 placeholder="Açıklama veya müşteri/tedarikçi ara..."
                 className="w-full min-h-[42px] sm:min-h-0 pl-9 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-teal-600"
               />
@@ -554,10 +569,21 @@ export function FinanceView({
                               </span>
                             </>
                           ) : null}
-                          {tx.counterparty ? (
+                          {tx.direction === 'expense' ? (
+                            (tx.purchaseSource || tx.counterparty) ? (
+                              <>
+                                <span>·</span>
+                                <span className="text-teal-700 font-medium">
+                                  Kimden: {tx.purchaseSource || tx.counterparty}
+                                </span>
+                              </>
+                            ) : null
+                          ) : tx.counterparty ? (
                             <>
                               <span>·</span>
-                              <span>{tx.counterparty}</span>
+                              <span className="text-slate-700 font-medium">
+                                Kime: {tx.counterparty}
+                              </span>
                             </>
                           ) : null}
                         </div>
@@ -630,7 +656,7 @@ export function FinanceView({
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
                     <th className="py-3 px-4 font-medium">Tarih</th>
-                    <th className="py-3 px-3 font-medium">Açıklama · Karşı Taraf</th>
+                    <th className="py-3 px-3 font-medium">Açıklama · Kimden / Kime</th>
                     <th className="py-3 px-3 font-medium">Kategori</th>
                     <th className="py-3 px-3 font-medium text-right">Miktar × Birim</th>
                     <th className="py-3 px-3 font-medium text-right">Toplam</th>
@@ -646,7 +672,15 @@ export function FinanceView({
                       <td className="py-3 px-3">
                         <div className="font-medium text-slate-900">{tx.itemLabel}</div>
                         <div className="text-xs text-slate-500 mt-0.5">
-                          {tx.counterparty || 'Genel'}
+                          {tx.direction === 'expense' ? (
+                            <span className="text-teal-700 font-medium">
+                              {tx.purchaseSource || tx.counterparty || 'Genel'}
+                            </span>
+                          ) : (
+                            <span className="text-slate-700 font-medium">
+                              {tx.counterparty || 'Genel'}
+                            </span>
+                          )}
                           {tx.genus !== 'Genel' ? ` · ${tx.genus}` : ''}
                           {tx.shippingMethod ? (
                             <span className="text-teal-700 font-medium">
@@ -816,7 +850,7 @@ export function FinanceView({
                   required
                   maxLength={100}
                   value={form.itemLabel}
-                  onChange={(e) => setForm({ ...form, itemLabel: e.target.value })}
+                  onChange={(e) => setForm({ ...form, itemLabel: formatInputTitleCase(e) })}
                   placeholder={
                     form.txType === 'sale_consumable'
                       ? 'Örn: SaltyShrimp GH+ 50g bölünmüş paket'
@@ -977,18 +1011,40 @@ export function FinanceView({
                 </div>
               )}
 
-              <div>
-                <label className="block text-xs font-medium text-slate-700 mb-1">
-                  Müşteri / Tedarikçi
-                </label>
-                <input
-                  maxLength={80}
-                  value={form.counterparty}
-                  onChange={(e) => setForm({ ...form, counterparty: e.target.value })}
-                  placeholder="İsteğe bağlı"
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+              {isSaleTx ? (
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <label className="block text-xs font-medium text-slate-700">
+                      Kime Satıldı
+                    </label>
+                    {form.counterparty.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => setForm({ ...form, counterparty: '' })}
+                        className="text-[11px] font-medium text-slate-500 hover:text-slate-800"
+                      >
+                        Temizle
+                      </button>
+                    )}
+                  </div>
+                  <input
+                    maxLength={80}
+                    value={form.counterparty}
+                    onChange={(e) => setForm({ ...form, counterparty: formatInputTitleCase(e) })}
+                    placeholder="Alıcı / müşteri, hobici veya petshop adı..."
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
+                  />
+                </div>
+              ) : (
+                <PurchaseSourceField
+                  uid={uid}
+                  value={form.purchaseSource ?? ''}
+                  onChange={(next) => setForm({ ...form, purchaseSource: next })}
+                  shortcuts={purchaseShortcuts}
+                  placeholder="Kişi, üretici, petshop veya mağaza adı..."
+                  inputClassName="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
                 />
-              </div>
+              )}
 
               <div>
                 <label className="block text-xs font-medium text-slate-700 mb-1">Notlar</label>
@@ -996,7 +1052,7 @@ export function FinanceView({
                   rows={2}
                   maxLength={400}
                   value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  onChange={(e) => setForm({ ...form, notes: formatInputTitleCase(e) })}
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
                 />
               </div>

@@ -161,6 +161,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'userId', 'txType', 'direction', 'date', 'colonyId', 'itemLabel',
         'genus', 'quantity', 'unitPrice', 'totalAmount', 'counterparty',
+        'purchaseSource',
         'shippingMethod', 'shippingCost', 'packagingCost', 'shippingFeeCollected',
         'notes', 'createdAt', 'updatedAt'
       ])
@@ -181,6 +182,7 @@ service cloud.firestore {
       && data.unitPrice is number && data.unitPrice >= 0 && data.unitPrice <= 10000000
       && data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 100000000
       && data.counterparty is string && data.counterparty.size() <= 80
+      && (!('purchaseSource' in data) || (data.purchaseSource is string && data.purchaseSource.size() <= 80))
       && (!('shippingMethod' in data) || (
         data.shippingMethod is string
         && data.shippingMethod.size() <= 30
@@ -190,6 +192,34 @@ service cloud.firestore {
       && (!('packagingCost' in data) || (data.packagingCost is number && data.packagingCost >= 0 && data.packagingCost <= 1000000))
       && (!('shippingFeeCollected' in data) || (data.shippingFeeCollected is number && data.shippingFeeCollected >= 0 && data.shippingFeeCollected <= 1000000))
       && data.notes is string && data.notes.size() <= 400
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidPurchaseShortcut(data) {
+      return data.keys().hasAll([
+        'userId', 'label', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'label', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && data.label is string && data.label.size() >= 1 && data.label.size() <= 80
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidWorkspaceSecurity(data) {
+      return data.keys().hasAll([
+        'userId', 'passwordHash', 'passwordSalt', 'iterations', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'userId', 'passwordHash', 'passwordSalt', 'iterations', 'createdAt', 'updatedAt'
+      ])
+      && isValidId(data.userId)
+      && data.passwordHash is string && data.passwordHash.size() >= 64 && data.passwordHash.size() <= 128 && data.passwordHash.matches('^[a-f0-9]+$')
+      && data.passwordSalt is string && data.passwordSalt.size() >= 16 && data.passwordSalt.size() <= 64 && data.passwordSalt.matches('^[a-f0-9]+$')
+      && data.iterations is number && data.iterations >= 100000 && data.iterations <= 600000
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -339,10 +369,55 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'txType', 'direction', 'date', 'colonyId', 'itemLabel', 'genus',
           'quantity', 'unitPrice', 'totalAmount', 'counterparty',
+          'purchaseSource',
           'shippingMethod', 'shippingCost', 'packagingCost', 'shippingFeeCollected',
           'notes', 'updatedAt'
         ]);
       allow delete: if isAuthorizedUser() && isValidId(txId);
+    }
+
+    // 6. Purchase Shortcuts (Shared custom "Kimden Alındı" shortcuts)
+    match /purchaseShortcuts/{shortcutId} {
+      allow get: if isValidId(shortcutId) && isAuthorizedUser();
+      allow list: if isAuthorizedUser();
+      allow create: if isAuthorizedUser()
+        && isValidId(shortcutId)
+        && isValidPurchaseShortcut(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(shortcutId)
+        && isValidPurchaseShortcut(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'updatedAt']);
+      allow delete: if isAuthorizedUser() && isValidId(shortcutId);
+    }
+
+    // 7. Workspace Security Settings (PBKDF2 reset password guard, non-deletable, non-listable)
+    match /workspaceSettings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'resetGuard' && isAuthorizedUser();
+      allow list: if false;
+      allow create: if isAuthorizedUser()
+        && isValidId(settingId)
+        && settingId == 'resetGuard'
+        && isValidWorkspaceSecurity(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAuthorizedUser()
+        && isValidId(settingId)
+        && settingId == 'resetGuard'
+        && isValidWorkspaceSecurity(incoming())
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'passwordHash', 'passwordSalt', 'iterations', 'updatedAt'
+        ]);
+      allow delete: if false;
     }
   }
 }

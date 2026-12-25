@@ -15,6 +15,7 @@ import {
   getAllSpeciesGroups,
   getColonyCostMetrics,
 } from '../utils/analytics';
+import { formatInputTitleCase } from '../utils/textFormat';
 import { CollapsibleCard, CollapsibleKpiCard } from './CollapsibleCard';
 import { Pencil, Plus, Search, Trash2, X } from 'lucide-react';
 
@@ -135,15 +136,15 @@ export function ColoniesView({
   }, [autoOpenCreate, onConsumeAutoOpen]);
 
   const filtered = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLocaleLowerCase('tr-TR');
     return colonies
       .filter((c) => (groupFilter === 'ALL' ? true : c.genus === groupFilter))
       .filter(
         (c) =>
           !q ||
-          c.name.toLowerCase().includes(q) ||
-          c.genus.toLowerCase().includes(q) ||
-          c.notes.toLowerCase().includes(q)
+          c.name.toLocaleLowerCase('tr-TR').includes(q) ||
+          c.genus.toLocaleLowerCase('tr-TR').includes(q) ||
+          c.notes.toLocaleLowerCase('tr-TR').includes(q)
       )
       .sort((a, b) => a.genus.localeCompare(b.genus, 'tr') || a.name.localeCompare(b.name, 'tr'));
   }, [colonies, groupFilter, search]);
@@ -310,7 +311,7 @@ export function ColoniesView({
           <input
             type="text"
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={(e) => setSearch(formatInputTitleCase(e))}
             placeholder="Canlı adı veya grup ara..."
             className="w-full min-h-[42px] sm:min-h-0 pl-9 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 placeholder:text-slate-400 focus:outline-none focus:border-teal-600"
           />
@@ -620,7 +621,7 @@ export function ColoniesView({
                   maxLength={80}
                   placeholder="Örn: Crystal Red PRL, Blue Dream, L144 Vatoz, Sulawesi Cardinal"
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(e) => setForm({ ...form, name: formatInputTitleCase(e) })}
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
                 />
               </div>
@@ -652,7 +653,7 @@ export function ColoniesView({
                       autoFocus
                       maxLength={40}
                       value={customGroupName}
-                      onChange={(e) => setCustomGroupName(e.target.value)}
+                      onChange={(e) => setCustomGroupName(formatInputTitleCase(e))}
                       placeholder="Örn: Sulawesi, Vatoz, Salyangoz, Kerevit"
                       className="w-full px-3 py-2 text-sm border border-teal-400 rounded-lg focus:outline-none focus:border-teal-700"
                     />
@@ -749,7 +750,7 @@ export function ColoniesView({
                   rows={2}
                   maxLength={400}
                   value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  onChange={(e) => setForm({ ...form, notes: formatInputTitleCase(e) })}
                   placeholder="Damızlık kaynağı, hat bilgisi veya özel notlar..."
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg focus:outline-none focus:border-teal-600"
                 />

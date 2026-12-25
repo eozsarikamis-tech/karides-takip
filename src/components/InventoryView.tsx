@@ -29,6 +29,7 @@ import {
   todayISO,
   type UnitCostMetrics,
 } from '../utils/analytics';
+import { formatInputTitleCase } from '../utils/textFormat';
 import { CollapsibleCard, CollapsibleKpiCard } from './CollapsibleCard';
 import { Download, Pencil, Search, Trash2, X } from 'lucide-react';
 
@@ -149,29 +150,29 @@ export function InventoryView({
   const grandTotalValue = liveTotalValue + sarfTotalValue + demirbasTotalValue;
 
   const visibleColonies = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLocaleLowerCase('tr-TR');
     return colonies
       .filter(
         (c) =>
           !q ||
-          c.name.toLowerCase().includes(q) ||
-          c.genus.toLowerCase().includes(q)
+          c.name.toLocaleLowerCase('tr-TR').includes(q) ||
+          c.genus.toLocaleLowerCase('tr-TR').includes(q)
       )
       .sort((a, b) => a.genus.localeCompare(b.genus, 'tr') || a.name.localeCompare(b.name, 'tr'));
   }, [colonies, search]);
 
   const visibleItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    const q = search.trim().toLocaleLowerCase('tr-TR');
     const list = activeTab === 'sarf' ? sarfItems : demirbasItems;
     return list
       .filter(
         (i) =>
           !q ||
-          i.name.toLowerCase().includes(q) ||
-          i.category.toLowerCase().includes(q) ||
-          i.notes.toLowerCase().includes(q)
+          i.name.toLocaleLowerCase('tr-TR').includes(q) ||
+          i.category.toLocaleLowerCase('tr-TR').includes(q) ||
+          i.notes.toLocaleLowerCase('tr-TR').includes(q)
       )
-      .sort((a, b) => a.category.localeCompare(b.category) || a.name.localeCompare(b.name));
+      .sort((a, b) => a.category.localeCompare(b.category, 'tr') || a.name.localeCompare(b.name, 'tr'));
   }, [activeTab, sarfItems, demirbasItems, search]);
 
   const openEdit = (item: InventoryItem) => {
@@ -353,7 +354,7 @@ export function InventoryView({
             <input
               type="text"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => setSearch(formatInputTitleCase(e))}
               placeholder="Envanterde ara..."
               className="w-full min-h-[42px] sm:min-h-0 pl-9 pr-3 py-2 text-xs bg-white border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:border-teal-600"
             />
@@ -967,7 +968,7 @@ export function InventoryView({
                   required
                   maxLength={80}
                   value={form.name}
-                  onChange={(e) => setForm({ ...form, name: e.target.value })}
+                  onChange={(e) => setForm({ ...form, name: formatInputTitleCase(e) })}
                   placeholder={
                     form.itemType === 'sarf'
                       ? 'Örn: SaltyShrimp GH+ 230g, ADA Amazonia 9L'
@@ -1084,7 +1085,7 @@ export function InventoryView({
                   rows={2}
                   maxLength={400}
                   value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  onChange={(e) => setForm({ ...form, notes: formatInputTitleCase(e) })}
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-lg"
                 />
               </div>

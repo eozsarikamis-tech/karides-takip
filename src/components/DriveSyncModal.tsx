@@ -242,6 +242,7 @@ export function DriveSyncModal({
             unitPrice: tx.unitPrice,
             totalAmount: tx.totalAmount,
             counterparty: tx.counterparty,
+            purchaseSource: tx.purchaseSource,
             shippingMethod: tx.shippingMethod,
             shippingCost: tx.shippingCost,
             packagingCost: tx.packagingCost,

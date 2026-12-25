@@ -34,6 +34,7 @@ export const SCHEMA_LIMITS = {
   UNIT_MAX: 20,
   ITEM_LABEL_MAX: 100,
   COUNTERPARTY_MAX: 80,
+  PURCHASE_SOURCE_MAX: 80,
   NOTES_MAX: 400,
 } as const;
 
@@ -93,11 +94,30 @@ export interface Transaction {
   unitPrice: number;
   totalAmount: number;
   counterparty: string;
+  purchaseSource?: string;
   shippingMethod?: ShippingMethod;
   shippingCost?: number;
   packagingCost?: number;
   shippingFeeCollected?: number;
   notes: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface PurchaseShortcut {
+  id: string;
+  userId: string;
+  label: string;
+  createdAt?: Timestamp | null;
+  updatedAt?: Timestamp | null;
+}
+
+export interface WorkspaceResetSecurity {
+  id: string;
+  userId: string;
+  passwordHash: string;
+  passwordSalt: string;
+  iterations: number;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;
 }

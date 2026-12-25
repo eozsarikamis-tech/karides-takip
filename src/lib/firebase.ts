@@ -3,6 +3,7 @@ import {
   getAuth,
   GoogleAuthProvider,
   onAuthStateChanged,
+  reauthenticateWithPopup,
   signInWithPopup,
   signOut,
   type User,
@@ -157,6 +158,32 @@ export async function connectGoogleDriveAccount(): Promise<{
     setCachedDriveAccessToken(accessToken);
   }
   return { user: result.user, accessToken };
+}
+
+export async function reauthenticateCurrentGoogleUser(): Promise<User> {
+  const currentUser = auth.currentUser;
+  if (!currentUser || !isEmailAuthorized(currentUser.email)) {
+    throw new UnauthorizedAccountError(UNAUTHORIZED_ACCESS_MESSAGE);
+  }
+
+  const provider = new GoogleAuthProvider();
+  provider.setCustomParameters({
+    prompt: 'select_account',
+    ...(currentUser.email ? { login_hint: currentUser.email } : {}),
+  });
+
+  const result = await reauthenticateWithPopup(currentUser, provider);
+  if (
+    result.user.uid !== currentUser.uid ||
+    !result.user.emailVerified ||
+    !isEmailAuthorized(result.user.email)
+  ) {
+    throw new UnauthorizedAccountError(
+      'Kimlik doğrulaması yalnızca oturum açtığınız yetkili Google hesabı ile yapılabilir.'
+    );
+  }
+
+  return result.user;
 }
 
 export async function signOutHatchery(): Promise<void> {

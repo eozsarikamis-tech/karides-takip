@@ -18,6 +18,7 @@ import {
   type ProductTradeCategory,
   type ProductTradeSummary,
 } from '../utils/analytics';
+import { formatInputTitleCase } from '../utils/textFormat';
 import { CollapsibleCard, CollapsibleKpiCard } from './CollapsibleCard';
 import {
   ArrowDownLeft,
@@ -26,6 +27,7 @@ import {
   Download,
   FileSpreadsheet,
   Search,
+  User,
   X,
 } from 'lucide-react';
 
@@ -37,10 +39,109 @@ interface TradesViewProps {
   onOpenExcelImport?: () => void;
 }
 
-type ViewMode = 'products' | 'history';
+type ViewMode = 'products' | 'history' | 'bought_from' | 'sold_to';
 type CategoryFilter = 'all' | ProductTradeCategory;
 type DirectionFilter = 'all' | 'buy' | 'sale';
 type ProductSort = 'recent' | 'top_sales' | 'top_buys' | 'top_net' | 'name';
+type PartySort = 'top_amount' | 'recent' | 'count' | 'name';
+
+interface PartyTradeSummary {
+  id: string;
+  label: string;
+  isUnspecified: boolean;
+  totalAmount: number;
+  txCount: number;
+  uniqueItemCount: number;
+  lastDate: string;
+  canliTotal: number;
+  sarfTotal: number;
+  demirbasTotal: number;
+  transactions: Transaction[];
+}
+
+const UNSPECIFIED_PARTY_KEY = '__unspecified__';
+const UNSPECIFIED_PARTY_LABEL = 'Belirtilmemiş';
+
+function getBoughtFrom(tx: Transaction): string {
+  return (tx.purchaseSource || tx.counterparty || '').trim();
+}
+
+function getSoldTo(tx: Transaction): string {
+  return (tx.counterparty || '').trim();
+}
+
+function buildPartySummaries(
+  txs: Transaction[],
+  getParty: (tx: Transaction) => string,
+  sort: PartySort
+): PartyTradeSummary[] {
+  const groups = new Map<
+    string,
+    {
+      summary: PartyTradeSummary;
+      itemNames: Set<string>;
+    }
+  >();
+
+  for (const tx of txs) {
+    const rawParty = getParty(tx);
+    const isUnspecified = !rawParty;
+    const key = isUnspecified
+      ? UNSPECIFIED_PARTY_KEY
+      : rawParty.toLocaleLowerCase('tr-TR').replace(/\s+/g, ' ');
+
+    let entry = groups.get(key);
+    if (!entry) {
+      entry = {
+        summary: {
+          id: key,
+          label: isUnspecified ? UNSPECIFIED_PARTY_LABEL : rawParty,
+          isUnspecified,
+          totalAmount: 0,
+          txCount: 0,
+          uniqueItemCount: 0,
+          lastDate: tx.date,
+          canliTotal: 0,
+          sarfTotal: 0,
+          demirbasTotal: 0,
+          transactions: [],
+        },
+        itemNames: new Set<string>(),
+      };
+      groups.set(key, entry);
+    }
+
+    const cat = getTxCategory(tx);
+    entry.summary.totalAmount += tx.totalAmount;
+    entry.summary.txCount += 1;
+    if (tx.date > entry.summary.lastDate) entry.summary.lastDate = tx.date;
+    if (cat === 'canli') entry.summary.canliTotal += tx.totalAmount;
+    else if (cat === 'sarf') entry.summary.sarfTotal += tx.totalAmount;
+    else entry.summary.demirbasTotal += tx.totalAmount;
+    entry.itemNames.add(tx.itemLabel.trim().toLocaleLowerCase('tr-TR'));
+    entry.summary.transactions.push(tx);
+  }
+
+  const result: PartyTradeSummary[] = [];
+  for (const entry of groups.values()) {
+    entry.summary.uniqueItemCount = entry.itemNames.size;
+    result.push(entry.summary);
+  }
+
+  return result.sort((a, b) => {
+    if (a.isUnspecified !== b.isUnspecified) return a.isUnspecified ? 1 : -1;
+    if (sort === 'recent') {
+      return b.lastDate.localeCompare(a.lastDate) || b.totalAmount - a.totalAmount;
+    }
+    if (sort === 'count') {
+      return b.txCount - a.txCount || b.totalAmount - a.totalAmount;
+    }
+    if (sort === 'name') {
+      return a.label.localeCompare(b.label, 'tr');
+    }
+    return b.totalAmount - a.totalAmount || b.txCount - a.txCount;
+  });
+}
 
 const CATEGORY_LABELS: Record<ProductTradeCategory, string> = {
   canli: 'Canlı',
@@ -84,8 +185,11 @@ export function TradesView({
   const [categoryFilter, setCategoryFilter] = useState<CategoryFilter>('all');
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>('all');
   const [productSort, setProductSort] = useState<ProductSort>('recent');
+  const [partySort, setPartySort] = useState<PartySort>('top_amount');
   const [searchQuery, setSearchQuery] = useState('');
   const [expandedIds, setExpandedIds] = useState<Record<string, boolean>>({});
+  const [expandedBoughtIds, setExpandedBoughtIds] = useState<Record<string, boolean>>({});
+  const [expandedSoldIds, setExpandedSoldIds] = useState<Record<string, boolean>>({});
   const [cardDirectionFilter, setCardDirectionFilter] = useState<Record<string, DirectionFilter>>({});
 
   const productSummaries = useMemo(
@@ -240,6 +344,16 @@ export function TradesView({
     };
   }, [categoryFilter, kpiTotals]);
 
+  const purchaseTransactions = useMemo(
+    () => tradeTransactions.filter((t) => t.direction === 'expense'),
+    [tradeTransactions]
+  );
+
+  const saleTransactions = useMemo(
+    () => tradeTransactions.filter((t) => t.direction === 'income'),
+    [tradeTransactions]
+  );
+
   const categoryCounts = useMemo(() => {
     if (viewMode === 'products') {
       return {
@@ -249,13 +363,29 @@ export function TradesView({
         demirbas: productSummaries.filter((p) => p.category === 'demirbas').length,
       };
     }
+    if (viewMode === 'bought_from') {
+      return {
+        all: purchaseTransactions.length,
+        canli: purchaseTransactions.filter((t) => getTxCategory(t) === 'canli').length,
+        sarf: purchaseTransactions.filter((t) => getTxCategory(t) === 'sarf').length,
+        demirbas: purchaseTransactions.filter((t) => getTxCategory(t) === 'demirbas').length,
+      };
+    }
+    if (viewMode === 'sold_to') {
+      return {
+        all: saleTransactions.length,
+        canli: saleTransactions.filter((t) => getTxCategory(t) === 'canli').length,
+        sarf: saleTransactions.filter((t) => getTxCategory(t) === 'sarf').length,
+        demirbas: saleTransactions.filter((t) => getTxCategory(t) === 'demirbas').length,
+      };
+    }
     return {
       all: tradeTransactions.length,
       canli: tradeTransactions.filter((t) => getTxCategory(t) === 'canli').length,
       sarf: tradeTransactions.filter((t) => getTxCategory(t) === 'sarf').length,
       demirbas: tradeTransactions.filter((t) => getTxCategory(t) === 'demirbas').length,
     };
-  }, [viewMode, productSummaries, tradeTransactions]);
+  }, [viewMode, productSummaries, tradeTransactions, purchaseTransactions, saleTransactions]);
 
   const normalizedQuery = searchQuery.trim().toLocaleLowerCase('tr-TR');
 
@@ -272,6 +402,7 @@ export function TradesView({
           return (
             tx.itemLabel.toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
             (tx.counterparty || '').toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
+            (tx.purchaseSource || '').toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
             (tx.notes || '').toLocaleLowerCase('tr-TR').includes(normalizedQuery) ||
             shipLabel.toLocaleLowerCase('tr-TR').includes(normalizedQuery)
           );
@@ -300,12 +431,49 @@ export function TradesView({
       if (directionFilter === 'sale' && tx.direction !== 'income') return false;
       if (normalizedQuery) {
         const shipLabel = tx.shippingMethod ? SHIPPING_METHOD_LABELS[tx.shippingMethod] : '';
-        const hay = `${tx.itemLabel} ${tx.genus} ${tx.counterparty} ${tx.notes} ${shipLabel} ${CATEGORY_LABELS[getTxCategory(tx)]}`.toLocaleLowerCase('tr-TR');
+        const hay = `${tx.itemLabel} ${tx.genus} ${tx.purchaseSource ?? ''} ${tx.counterparty} ${tx.notes} ${shipLabel} ${CATEGORY_LABELS[getTxCategory(tx)]}`.toLocaleLowerCase('tr-TR');
         if (!hay.includes(normalizedQuery)) return false;
       }
       return true;
     });
   }, [tradeTransactions, categoryFilter, directionFilter, normalizedQuery]);
+
+  const filteredBoughtFrom = useMemo(() => {
+    const scopedBuys = purchaseTransactions.filter((tx) => {
+      if (categoryFilter !== 'all' && getTxCategory(tx) !== categoryFilter) return false;
+      if (normalizedQuery) {
+        const partyLabel = getBoughtFrom(tx) || UNSPECIFIED_PARTY_LABEL;
+        const hay = `${partyLabel} ${tx.itemLabel} ${tx.genus} ${tx.notes} ${CATEGORY_LABELS[getTxCategory(tx)]}`.toLocaleLowerCase('tr-TR');
+        if (!hay.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+    return buildPartySummaries(scopedBuys, getBoughtFrom, partySort);
+  }, [purchaseTransactions, categoryFilter, normalizedQuery, partySort]);
+
+  const filteredSoldTo = useMemo(() => {
+    const scopedSales = saleTransactions.filter((tx) => {
+      if (categoryFilter !== 'all' && getTxCategory(tx) !== categoryFilter) return false;
+      if (normalizedQuery) {
+        const partyLabel = getSoldTo(tx) || UNSPECIFIED_PARTY_LABEL;
+        const shipLabel = tx.shippingMethod ? SHIPPING_METHOD_LABELS[tx.shippingMethod] : '';
+        const hay = `${partyLabel} ${tx.itemLabel} ${tx.genus} ${tx.notes} ${shipLabel} ${CATEGORY_LABELS[getTxCategory(tx)]}`.toLocaleLowerCase('tr-TR');
+        if (!hay.includes(normalizedQuery)) return false;
+      }
+      return true;
+    });
+    return buildPartySummaries(scopedSales, getSoldTo, partySort);
+  }, [saleTransactions, categoryFilter, normalizedQuery, partySort]);
+
+  const filteredBoughtFromTotal = useMemo(
+    () => filteredBoughtFrom.reduce((sum, s) => sum + s.totalAmount, 0),
+    [filteredBoughtFrom]
+  );
+
+  const filteredSoldToTotal = useMemo(
+    () => filteredSoldTo.reduce((sum, s) => sum + s.totalAmount, 0),
+    [filteredSoldTo]
+  );
 
   const filteredHistoryTotals = useMemo(() => {
     let buys = 0;
@@ -320,8 +488,22 @@ export function TradesView({
   const allProductsExpanded =
     filteredProducts.length > 0 && filteredProducts.every((p) => expandedIds[p.id]);
 
+  const allBoughtExpanded =
+    filteredBoughtFrom.length > 0 && filteredBoughtFrom.every((s) => expandedBoughtIds[s.id]);
+
+  const allSoldExpanded =
+    filteredSoldTo.length > 0 && filteredSoldTo.every((s) => expandedSoldIds[s.id]);
+
   const toggleProductExpanded = (id: string) => {
     setExpandedIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleBoughtExpanded = (id: string) => {
+    setExpandedBoughtIds((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const toggleSoldExpanded = (id: string) => {
+    setExpandedSoldIds((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
   const handleToggleAllExpanded = () => {
@@ -333,6 +515,30 @@ export function TradesView({
         next[p.id] = true;
       }
       setExpandedIds(next);
+    }
+  };
+
+  const handleToggleAllBoughtExpanded = () => {
+    if (allBoughtExpanded) {
+      setExpandedBoughtIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const s of filteredBoughtFrom) {
+        next[s.id] = true;
+      }
+      setExpandedBoughtIds(next);
+    }
+  };
+
+  const handleToggleAllSoldExpanded = () => {
+    if (allSoldExpanded) {
+      setExpandedSoldIds({});
+    } else {
+      const next: Record<string, boolean> = {};
+      for (const s of filteredSoldTo) {
+        next[s.id] = true;
+      }
+      setExpandedSoldIds(next);
     }
   };
 
@@ -402,7 +608,8 @@ export function TradesView({
         'Gönderim',
         'Alınan Kargo (TL)',
         'Kargo Maliyeti (TL)',
-        'Karşı Taraf',
+        'Kimden Alındı',
+        'Kime Satıldı',
         'Not',
       ],
       filteredTransactions.map((tx) => [
@@ -416,8 +623,59 @@ export function TradesView({
         tx.shippingMethod ? SHIPPING_METHOD_LABELS[tx.shippingMethod] : '',
         getTransactionShippingCollected(tx),
         getTransactionShippingTotal(tx),
-        tx.counterparty,
+        tx.direction === 'expense' ? getBoughtFrom(tx) : '',
+        tx.direction === 'income' ? getSoldTo(tx) : '',
         tx.notes,
+      ])
+    );
+  };
+
+  const handleExportBoughtFromCsv = () => {
+    downloadCsv(
+      'karideshane-kimden-alindi.csv',
+      [
+        'Kimden Alındı',
+        'Alım İşlemi',
+        'Farklı Ürün',
+        'Canlı Alımı (TL)',
+        'Sarf Alımı (TL)',
+        'Demirbaş Alımı (TL)',
+        'Toplam Alım (TL)',
+        'Son Alım Tarihi',
+      ],
+      filteredBoughtFrom.map((s) => [
+        s.label,
+        s.txCount,
+        s.uniqueItemCount,
+        s.canliTotal,
+        s.sarfTotal,
+        s.demirbasTotal,
+        s.totalAmount,
+        s.lastDate,
+      ])
+    );
+  };
+
+  const handleExportSoldToCsv = () => {
+    downloadCsv(
+      'karideshane-kime-satildi.csv',
+      [
+        'Kime Satıldı',
+        'Satış İşlemi',
+        'Farklı Ürün',
+        'Canlı Satışı (TL)',
+        'Sarf Satışı (TL)',
+        'Toplam Satış (TL)',
+        'Son Satış Tarihi',
+      ],
+      filteredSoldTo.map((s) => [
+        s.label,
+        s.txCount,
+        s.uniqueItemCount,
+        s.canliTotal,
+        s.sarfTotal,
+        s.totalAmount,
+        s.lastDate,
       ])
     );
   };
@@ -503,24 +761,46 @@ export function TradesView({
                 <button
                   type="button"
                   onClick={() => setViewMode('products')}
-                  className={`min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                  className={`min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
                     viewMode === 'products'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Ürün Bazlı Takip
+                  Ürün Bazlı
                 </button>
                 <button
                   type="button"
                   onClick={() => setViewMode('history')}
-                  className={`min-h-[40px] sm:min-h-[36px] px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                  className={`min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
                     viewMode === 'history'
                       ? 'bg-white text-slate-900 shadow-xs'
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  Tüm Alış &amp; Satışlar
+                  Tüm Hareketler
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('bought_from')}
+                  className={`min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                    viewMode === 'bought_from'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Kimden Alındı
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode('sold_to')}
+                  className={`min-h-[40px] sm:min-h-[36px] px-2.5 sm:px-3.5 py-1.5 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap ${
+                    viewMode === 'sold_to'
+                      ? 'bg-white text-slate-900 shadow-xs'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  Kime Satıldı
                 </button>
               </div>
 
@@ -530,8 +810,8 @@ export function TradesView({
                 <input
                   type="text"
                   value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Ürün, tür, müşteri veya tedarikçi ara..."
+                  onChange={(e) => setSearchQuery(formatInputTitleCase(e))}
+                  placeholder="Ürün, kimden alındı veya kime satıldı ara..."
                   className="w-full min-h-[40px] sm:min-h-[36px] pl-9 pr-9 py-1.5 text-base sm:text-xs text-slate-900 bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:bg-white focus:border-teal-700"
                 />
                 {searchQuery && (
@@ -621,6 +901,58 @@ export function TradesView({
                     type="button"
                     onClick={handleExportProductsCsv}
                     disabled={filteredProducts.length === 0}
+                    className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap"
+                  >
+                    <Download className="w-3.5 h-3.5" />
+                    <span>CSV</span>
+                  </button>
+                </div>
+              ) : viewMode === 'bought_from' || viewMode === 'sold_to' ? (
+                <div className="flex items-center justify-between sm:justify-end gap-2 flex-wrap">
+                  <select
+                    aria-label={viewMode === 'bought_from' ? 'Kimden alındı sıralaması' : 'Kime satıldı sıralaması'}
+                    value={partySort}
+                    onChange={(e) => setPartySort(e.target.value as PartySort)}
+                    className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 rounded-lg focus:outline-none focus:border-teal-700"
+                  >
+                    <option value="top_amount">
+                      {viewMode === 'bought_from' ? 'En Çok Alım' : 'En Çok Satış'}
+                    </option>
+                    <option value="recent">Son İşleme Göre</option>
+                    <option value="count">İşlem Sayısına Göre</option>
+                    <option value="name">Ada Göre (A-Z)</option>
+                  </select>
+
+                  {(viewMode === 'bought_from'
+                    ? filteredBoughtFrom.length
+                    : filteredSoldTo.length) > 0 && (
+                    <button
+                      type="button"
+                      onClick={
+                        viewMode === 'bought_from'
+                          ? handleToggleAllBoughtExpanded
+                          : handleToggleAllSoldExpanded
+                      }
+                      className="min-h-[36px] px-2.5 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
+                    >
+                      {(viewMode === 'bought_from' ? allBoughtExpanded : allSoldExpanded)
+                        ? 'Tümünü Kapat'
+                        : 'Tümünü Aç'}
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={
+                      viewMode === 'bought_from'
+                        ? handleExportBoughtFromCsv
+                        : handleExportSoldToCsv
+                    }
+                    disabled={
+                      (viewMode === 'bought_from'
+                        ? filteredBoughtFrom.length
+                        : filteredSoldTo.length) === 0
+                    }
                     className="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-200 hover:bg-slate-50 disabled:opacity-40 rounded-lg transition-colors whitespace-nowrap"
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -779,22 +1111,31 @@ export function TradesView({
                             </div>
                           </div>
 
-                          {(tx.shippingMethod || tx.counterparty || tx.notes) && (
-                            <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                              {tx.shippingMethod && (
-                                <span className="text-teal-700 font-medium">
-                                  {SHIPPING_METHOD_LABELS[tx.shippingMethod]}
-                                  {formatShippingAmountsTag(tx)}
-                                </span>
-                              )}
-                              {tx.shippingMethod && (tx.counterparty || tx.notes) && (
-                                <span className="text-slate-300">·</span>
-                              )}
-                              {tx.counterparty && <span className="text-slate-600">{tx.counterparty}</span>}
-                              {tx.counterparty && tx.notes && <span className="text-slate-300">·</span>}
-                              {tx.notes && <span className="truncate">{tx.notes}</span>}
-                            </div>
-                          )}
+                          {(() => {
+                            const partyLabel = isSale ? getSoldTo(tx) : getBoughtFrom(tx);
+                            if (!tx.shippingMethod && !partyLabel && !tx.notes) return null;
+                            return (
+                              <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                                {tx.shippingMethod && (
+                                  <span className="text-teal-700 font-medium">
+                                    {SHIPPING_METHOD_LABELS[tx.shippingMethod]}
+                                    {formatShippingAmountsTag(tx)}
+                                  </span>
+                                )}
+                                {tx.shippingMethod && (partyLabel || tx.notes) && (
+                                  <span className="text-slate-300">·</span>
+                                )}
+                                {partyLabel && (
+                                  <span className="inline-flex items-center gap-1 text-teal-700 font-medium">
+                                    <User className="w-3 h-3 shrink-0" />
+                                    {isSale ? `Kime: ${partyLabel}` : `Kimden: ${partyLabel}`}
+                                  </span>
+                                )}
+                                {partyLabel && tx.notes && <span className="text-slate-300">·</span>}
+                                {tx.notes && <span className="truncate">{tx.notes}</span>}
+                              </div>
+                            );
+                          })()}
                         </div>
                       );
                     })}
@@ -808,7 +1149,7 @@ export function TradesView({
                           <th className="py-2.5 pl-5 pr-3">Tarih</th>
                           <th className="py-2.5 px-3">İşlem</th>
                           <th className="py-2.5 px-3">Ürün &amp; Kategori</th>
-                          <th className="py-2.5 px-3">Gönderim · Karşı Taraf</th>
+                          <th className="py-2.5 px-3">Gönderim · Kimden / Kime</th>
                           <th className="py-2.5 px-3 text-right">Miktar × Birim</th>
                           <th className="py-2.5 pl-3 pr-5 text-right">Toplam</th>
                         </tr>
@@ -817,6 +1158,7 @@ export function TradesView({
                         {filteredTransactions.map((tx) => {
                           const isSale = tx.direction === 'income';
                           const unitPrice = getTxUnitPrice(tx);
+                          const partyLabel = isSale ? getSoldTo(tx) : getBoughtFrom(tx);
                           return (
                             <tr key={tx.id} className="hover:bg-slate-50/60 transition-colors">
                               <td className="py-3 pl-5 pr-3 font-mono tabular-nums text-xs text-slate-600 whitespace-nowrap">
@@ -849,11 +1191,18 @@ export function TradesView({
                                     {formatShippingAmountsTag(tx)}
                                   </div>
                                 )}
-                                {tx.counterparty && <div className="truncate">{tx.counterparty}</div>}
+                                {partyLabel && (
+                                  <div className="inline-flex items-center gap-1 text-teal-700 font-medium max-w-full">
+                                    <User className="w-3 h-3 shrink-0" />
+                                    <span className="truncate">
+                                      {isSale ? `Kime: ${partyLabel}` : `Kimden: ${partyLabel}`}
+                                    </span>
+                                  </div>
+                                )}
                                 {tx.notes && (
                                   <div className="text-slate-400 truncate">{tx.notes}</div>
                                 )}
-                                {!tx.shippingMethod && !tx.counterparty && !tx.notes && (
+                                {!tx.shippingMethod && !partyLabel && !tx.notes && (
                                   <span className="text-slate-300">—</span>
                                 )}
                               </td>
@@ -879,6 +1228,76 @@ export function TradesView({
                 </>
               )}
             </CollapsibleCard>
+          )}
+
+          {/* MODE C: Grouped by Who We Bought From ("Kimden Alındı") */}
+          {viewMode === 'bought_from' && (
+            <div className="space-y-3">
+              {filteredBoughtFrom.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-2.5">
+                  <p className="text-sm text-slate-600">
+                    {purchaseTransactions.length === 0
+                      ? 'Henüz kayıtlı ürün alım işlemi bulunmuyor.'
+                      : 'Arama veya filtreye uygun satıcı/tedarikçi bulunamadı.'}
+                  </p>
+                  {(categoryFilter !== 'all' || searchQuery) && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 rounded-lg transition-colors"
+                    >
+                      Filtreleri Temizle
+                    </button>
+                  )}
+                </div>
+              ) : (
+                filteredBoughtFrom.map((party) => (
+                  <PartyTradeCard
+                    key={party.id}
+                    variant="buy"
+                    party={party}
+                    totalScopeAmount={filteredBoughtFromTotal}
+                    expanded={Boolean(expandedBoughtIds[party.id])}
+                    onToggle={() => toggleBoughtExpanded(party.id)}
+                  />
+                ))
+              )}
+            </div>
+          )}
+
+          {/* MODE D: Grouped by Who We Sold To ("Kime Satıldı") */}
+          {viewMode === 'sold_to' && (
+            <div className="space-y-3">
+              {filteredSoldTo.length === 0 ? (
+                <div className="bg-white border border-slate-200 rounded-xl p-8 text-center space-y-2.5">
+                  <p className="text-sm text-slate-600">
+                    {saleTransactions.length === 0
+                      ? 'Henüz kayıtlı ürün satış işlemi bulunmuyor.'
+                      : 'Arama veya filtreye uygun alıcı/müşteri bulunamadı.'}
+                  </p>
+                  {(categoryFilter !== 'all' || searchQuery) && (
+                    <button
+                      type="button"
+                      onClick={resetFilters}
+                      className="min-h-[38px] px-3.5 py-1.5 text-xs font-semibold text-teal-700 hover:bg-teal-50 rounded-lg transition-colors"
+                    >
+                      Filtreleri Temizle
+                    </button>
+                  )}
+                </div>
+              ) : (
+                filteredSoldTo.map((party) => (
+                  <PartyTradeCard
+                    key={party.id}
+                    variant="sale"
+                    party={party}
+                    totalScopeAmount={filteredSoldToTotal}
+                    expanded={Boolean(expandedSoldIds[party.id])}
+                    onToggle={() => toggleSoldExpanded(party.id)}
+                  />
+                ))
+              )}
+            </div>
           )}
         </>
       )}
@@ -1120,24 +1539,31 @@ function ProductTradeCard({
                         )}
                       </div>
 
-                      {(tx.shippingMethod || tx.counterparty || tx.notes) && (
-                        <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                          {tx.shippingMethod && (
-                            <span className="text-teal-700 font-medium">
-                              {SHIPPING_METHOD_LABELS[tx.shippingMethod]}
-                              {formatShippingAmountsTag(tx)}
-                            </span>
-                          )}
-                          {tx.shippingMethod && (tx.counterparty || tx.notes) && (
-                            <span className="text-slate-300">·</span>
-                          )}
-                          {tx.counterparty && (
-                            <span className="text-slate-600">{tx.counterparty}</span>
-                          )}
-                          {tx.counterparty && tx.notes && <span className="text-slate-300">·</span>}
-                          {tx.notes && <span className="break-words">{tx.notes}</span>}
-                        </div>
-                      )}
+                      {(() => {
+                        const partyLabel = isSale ? getSoldTo(tx) : getBoughtFrom(tx);
+                        if (!tx.shippingMethod && !partyLabel && !tx.notes) return null;
+                        return (
+                          <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                            {tx.shippingMethod && (
+                              <span className="text-teal-700 font-medium">
+                                {SHIPPING_METHOD_LABELS[tx.shippingMethod]}
+                                {formatShippingAmountsTag(tx)}
+                              </span>
+                            )}
+                            {tx.shippingMethod && (partyLabel || tx.notes) && (
+                              <span className="text-slate-300">·</span>
+                            )}
+                            {partyLabel && (
+                              <span className="inline-flex items-center gap-1 text-teal-700 font-medium">
+                                <User className="w-3 h-3 shrink-0" />
+                                {isSale ? `Kime: ${partyLabel}` : `Kimden: ${partyLabel}`}
+                              </span>
+                            )}
+                            {partyLabel && tx.notes && <span className="text-slate-300">·</span>}
+                            {tx.notes && <span className="break-words">{tx.notes}</span>}
+                          </div>
+                        );
+                      })()}
                     </div>
 
                     <div
@@ -1164,6 +1590,176 @@ function ProductTradeCard({
               {formatUnitPrice(product.avgBuyPrice)} = {formatTRY(product.buyTotal)}
             </div>
           )}
+        </div>
+      )}
+    </article>
+  );
+}
+
+interface PartyTradeCardProps {
+  variant: 'buy' | 'sale';
+  party: PartyTradeSummary;
+  totalScopeAmount: number;
+  expanded: boolean;
+  onToggle: () => void;
+}
+
+function PartyTradeCard({
+  variant,
+  party,
+  totalScopeAmount,
+  expanded,
+  onToggle,
+}: PartyTradeCardProps) {
+  const isSale = variant === 'sale';
+  const sharePct =
+    totalScopeAmount > 0 ? Math.round((party.totalAmount / totalScopeAmount) * 100) : 0;
+
+  return (
+    <article className="bg-white border border-slate-200 rounded-xl overflow-hidden">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        className="w-full px-4 sm:px-5 py-3.5 sm:py-4 text-left hover:bg-slate-50/70 active:bg-slate-50 transition-colors focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-teal-700"
+      >
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5">
+              <User
+                className={`w-4 h-4 shrink-0 ${
+                  party.isUnspecified ? 'text-slate-400' : 'text-teal-700'
+                }`}
+              />
+              <h3
+                className={`font-display text-sm sm:text-base font-semibold leading-snug break-words ${
+                  party.isUnspecified ? 'text-slate-600' : 'text-slate-900'
+                }`}
+              >
+                {party.label}
+              </h3>
+            </div>
+            <div className="text-xs text-slate-500 mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+              <span className="font-mono tabular-nums">
+                {party.txCount} {isSale ? 'satış' : 'alım'}
+              </span>
+              <span className="text-slate-300">·</span>
+              <span className="font-mono tabular-nums">{party.uniqueItemCount} farklı ürün</span>
+              {party.lastDate && (
+                <>
+                  <span className="text-slate-300">·</span>
+                  <span className="font-mono tabular-nums">
+                    Son: {formatDateTR(party.lastDate)}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
+            <div className="text-right">
+              <div
+                className={`font-mono tabular-nums text-sm sm:text-base font-semibold ${
+                  isSale ? 'text-teal-700' : 'text-slate-900'
+                }`}
+              >
+                {formatTRY(party.totalAmount)}
+              </div>
+              <div className="font-mono tabular-nums text-[11px] text-slate-500">
+                {isSale ? `Toplam satışın %${sharePct}'i` : `Toplam alımın %${sharePct}'i`}
+              </div>
+            </div>
+            <span className="min-w-[32px] min-h-[32px] flex items-center justify-center text-slate-400 rounded-lg">
+              <ChevronDown
+                className={`w-4 h-4 transition-transform duration-150 ${expanded ? 'rotate-180' : ''}`}
+              />
+            </span>
+          </div>
+        </div>
+
+        {(party.canliTotal > 0 || party.sarfTotal > 0 || party.demirbasTotal > 0) && (
+          <div className="mt-3 pt-2.5 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-600">
+            {party.canliTotal > 0 && (
+              <span className="font-mono tabular-nums">
+                Canlı: <strong className="text-slate-900">{formatTRY(party.canliTotal)}</strong>
+              </span>
+            )}
+            {party.sarfTotal > 0 && (
+              <span className="font-mono tabular-nums">
+                Sarf: <strong className="text-slate-900">{formatTRY(party.sarfTotal)}</strong>
+              </span>
+            )}
+            {party.demirbasTotal > 0 && (
+              <span className="font-mono tabular-nums">
+                Demirbaş:{' '}
+                <strong className="text-slate-900">{formatTRY(party.demirbasTotal)}</strong>
+              </span>
+            )}
+          </div>
+        )}
+      </button>
+
+      {expanded && (
+        <div className="border-t border-slate-100 bg-slate-50/60">
+          <div className="px-4 sm:px-5 py-2.5 border-b border-slate-100 text-xs font-semibold text-slate-700">
+            {isSale ? 'Satış Geçmişi' : 'Alım Geçmişi'} ({party.transactions.length})
+          </div>
+          <div className="divide-y divide-slate-100 bg-white">
+            {party.transactions.map((tx) => {
+              const unitPrice = getTxUnitPrice(tx);
+              return (
+                <div
+                  key={tx.id}
+                  className="px-4 sm:px-5 py-3 flex items-start justify-between gap-3"
+                >
+                  <div className="min-w-0 space-y-0.5">
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                      <span className="font-mono tabular-nums text-slate-500">
+                        {formatDateTR(tx.date)}
+                      </span>
+                      <span className="text-slate-300">·</span>
+                      <span className="text-slate-600 font-medium">
+                        {CATEGORY_LABELS[getTxCategory(tx)]}
+                      </span>
+                      {tx.quantity > 0 && (
+                        <>
+                          <span className="text-slate-300">·</span>
+                          <span className="font-mono tabular-nums text-slate-700">
+                            {formatQty(tx.quantity)} × {formatUnitPrice(unitPrice)}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                    <div className="text-sm font-medium text-slate-900 break-words">
+                      {tx.itemLabel}
+                    </div>
+                    {(tx.shippingMethod || tx.notes) && (
+                      <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                        {tx.shippingMethod && (
+                          <span className="text-teal-700 font-medium">
+                            {SHIPPING_METHOD_LABELS[tx.shippingMethod]}
+                            {formatShippingAmountsTag(tx)}
+                          </span>
+                        )}
+                        {tx.shippingMethod && tx.notes && (
+                          <span className="text-slate-300">·</span>
+                        )}
+                        {tx.notes && <span className="break-words">{tx.notes}</span>}
+                      </div>
+                    )}
+                  </div>
+                  <div
+                    className={`font-mono tabular-nums text-sm font-semibold shrink-0 ${
+                      isSale ? 'text-emerald-700' : 'text-slate-900'
+                    }`}
+                  >
+                    {isSale ? '+' : '−'}
+                    {formatTRY(tx.totalAmount)}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
     </article>
