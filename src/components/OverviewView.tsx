@@ -36,8 +36,6 @@ interface OverviewViewProps {
   inventory: InventoryItem[];
   transactions: Transaction[];
   onNavigate: (section: NavSection, financeTab?: FinanceTab) => void;
-  onSeedSample: () => Promise<void>;
-  seeding: boolean;
 }
 
 export function OverviewView({
@@ -45,8 +43,6 @@ export function OverviewView({
   inventory,
   transactions,
   onNavigate,
-  onSeedSample,
-  seeding,
 }: OverviewViewProps) {
   const [showProfitBreakdown, setShowProfitBreakdown] = useState(false);
   const pnl = calculatePnL(transactions, colonies, inventory);
@@ -95,8 +91,8 @@ export function OverviewView({
             Henüz kayıtlı koloni veya envanter bulunmuyor.
           </h2>
           <p className="text-sm text-slate-600 leading-relaxed max-w-xl">
-            İlk canlı kolonini ekleyerek sıfırdan başlayabilir ya da uygulamanın tüm aylık kâr,
-            envanter ve kâr-zarar ekranlarını hemen incelemek için örnek verileri yükleyebilirsin.
+            İlk canlı kolonini veya envanter kalemini ekleyerek üretimhaneni takip etmeye
+            başlayabilirsin.
           </p>
           <div className="pt-2 flex flex-wrap items-center gap-3">
             <button
@@ -105,14 +101,6 @@ export function OverviewView({
               className="px-4 py-2.5 text-sm font-semibold text-white bg-teal-700 hover:bg-teal-800 rounded-lg transition-colors whitespace-nowrap"
             >
               Canlılar Sayfasına Git
-            </button>
-            <button
-              type="button"
-              onClick={onSeedSample}
-              disabled={seeding}
-              className="px-4 py-2.5 text-sm font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
-            >
-              {seeding ? 'Test verileri yükleniyor...' : 'Yoğun Test Verisi Yükle'}
             </button>
           </div>
         </div>

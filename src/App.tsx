@@ -18,7 +18,6 @@ import {
   getPurchaseShortcutsCollection,
   getTransactionsCollection,
   getUserProfileDoc,
-  seedSampleHatcheryData,
 } from './services/hatcheryService';
 import {
   computeHatcheryDataFingerprint,
@@ -59,7 +58,6 @@ import {
   ArrowLeftRight,
   ArrowUpRight,
   Box,
-  Database,
   FileSpreadsheet,
   Fish,
   HardDrive,
@@ -129,8 +127,6 @@ export default function App() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [purchaseShortcuts, setPurchaseShortcuts] = useState<PurchaseShortcut[]>([]);
   const [dataLoading, setDataLoading] = useState(true);
-  const [seeding, setSeeding] = useState(false);
-  const [seedNotice, setSeedNotice] = useState<string | null>(null);
 
   const [autoOpenFor, setAutoOpenFor] = useState<NavSection | null>(null);
   const [tradeModalMode, setTradeModalMode] = useState<TradeModalMode | null>(null);
@@ -521,22 +517,6 @@ export default function App() {
     }
   };
 
-  const handleSeedSample = async () => {
-    if (seeding) return;
-    setSeeding(true);
-    setSeedNotice(null);
-    setMobileMenuOpen(false);
-    try {
-      const res = await seedSampleHatcheryData(user.uid, Boolean(profile));
-      setSeedNotice(
-        `Test verisi eklendi: ${res.coloniesAdded} canlı, ${res.inventoryAdded} envanter, ${res.transactionsAdded} işlem ve ${res.shortcutsAdded} kısayol.`
-      );
-      setSection('overview');
-    } finally {
-      setSeeding(false);
-    }
-  };
-
   const handleSelectNav = (id: NavSection, nextFinanceTab?: FinanceTab) => {
     setSection(id);
     if (nextFinanceTab) {
@@ -625,17 +605,6 @@ export default function App() {
             <span className="truncate">Excel Şablon &amp; Yükle</span>
           </button>
           <PWAInstallButton variant="sidebar" />
-          <button
-            type="button"
-            onClick={() => void handleSeedSample()}
-            disabled={seeding}
-            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-teal-800 bg-teal-50/70 hover:bg-teal-50 border border-teal-200 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
-          >
-            <Database className="w-3.5 h-3.5 text-teal-700 shrink-0" />
-            <span className="truncate">
-              {seeding ? 'Test Verisi Ekleniyor...' : 'Yoğun Test Verisi Yükle'}
-            </span>
-          </button>
           <button
             type="button"
             onClick={openResetModal}
@@ -742,15 +711,6 @@ export default function App() {
                 <span>Excel Şablon &amp; Yükle</span>
               </button>
               <PWAInstallButton variant="drawer" />
-              <button
-                type="button"
-                onClick={() => void handleSeedSample()}
-                disabled={seeding}
-                className="w-full min-h-[44px] flex items-center gap-2.5 px-3.5 py-2.5 text-xs font-medium text-teal-800 bg-teal-50/70 active:bg-teal-100 border border-teal-200 disabled:opacity-60 rounded-xl"
-              >
-                <Database className="w-4 h-4 text-teal-700 shrink-0" />
-                <span>{seeding ? 'Test Verisi Ekleniyor...' : 'Yoğun Test Verisi Yükle'}</span>
-              </button>
               <button
                 type="button"
                 onClick={openResetModal}
@@ -889,24 +849,6 @@ export default function App() {
               </button>
             </div>
           )}
-          {seedNotice && (
-            <div className="mb-4 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-3 sm:px-4 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0">
-                <Database className="w-4 h-4 text-emerald-700 shrink-0" />
-                <p className="text-xs font-medium text-emerald-900 leading-relaxed">
-                  {seedNotice}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSeedNotice(null)}
-                aria-label="Bildirimi kapat"
-                className="min-w-[32px] min-h-[32px] flex items-center justify-center text-emerald-700 hover:bg-emerald-100 rounded-lg shrink-0"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-          )}
           {showDriveReconnectBanner && (
             <div className="mb-4 bg-white border border-teal-200 rounded-xl px-3.5 py-3 sm:px-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
               <div className="flex items-start sm:items-center gap-2.5 min-w-0">
@@ -980,8 +922,6 @@ export default function App() {
                   inventory={inventory}
                   transactions={transactions}
                   onNavigate={handleSelectNav}
-                  onSeedSample={handleSeedSample}
-                  seeding={seeding}
                 />
               )}
               {section === 'colonies' && (

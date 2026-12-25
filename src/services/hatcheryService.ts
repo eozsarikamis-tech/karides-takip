@@ -25,6 +25,7 @@ import {
   type ColonyCostMetrics,
   computeInitialUnitCost,
   getColonyCostMetrics,
+  matchSarfItem,
 } from '../utils/analytics';
 import { toTurkishTitleCase } from '../utils/textFormat';
 
@@ -344,6 +345,117 @@ export async function deleteTransaction(txId: string): Promise<void> {
     await deleteDoc(doc(db, 'transactions', txId));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
+export async function deleteTransactionWithRollback(
+  tx: Transaction,
+  colonies: Colony[],
+  inventory: InventoryItem[],
+  allTransactions: Transaction[]
+): Promise<void> {
+  // 1) Delete the financial transaction document first
+  await deleteTransaction(tx.id);
+
+  const remainingTxs = allTransactions.filter((t) => t.id !== tx.id);
+  const qty = Math.max(0, Number(tx.quantity) || 0);
+  const amount = Math.max(0, Number(tx.totalAmount) || 0);
+
+  if (qty <= 0) return;
+
+  // 2) Reverse linked livestock stock & weighted-average purchase/unit costs
+  if (tx.txType === 'buy_livestock' || tx.txType === 'sale_livestock') {
+    const normLabel = normalizeColonyLookup(tx.itemLabel);
+    const col =
+      (tx.colonyId ? colonies.find((c) => c.id === tx.colonyId) : null) ??
+      colonies.find((c) => normalizeColonyLookup(c.name) === normLabel) ??
+      null;
+
+    if (!col) return;
+
+    if (tx.txType === 'buy_livestock') {
+      const nextInitial = Math.max(0, Math.round(col.initialCount - qty));
+      const nextCurrent = Math.max(0, Math.round(col.currentCount - qty));
+
+      const remainingBuys = remainingTxs.filter(
+        (t) =>
+          t.txType === 'buy_livestock' &&
+          ((t.colonyId && t.colonyId === col.id) ||
+            (!t.colonyId && normalizeColonyLookup(t.itemLabel) === normalizeColonyLookup(col.name)))
+      );
+      const remBuyQty = remainingBuys.reduce((s, t) => s + Math.max(0, t.quantity || 0), 0);
+      const remBuyTotal = remainingBuys.reduce((s, t) => s + Math.max(0, t.totalAmount || 0), 0);
+
+      let nextAvgBuy = 0;
+      if (nextInitial > 0) {
+        if (remBuyQty > 0 && Math.abs(remBuyQty - nextInitial) < 0.01) {
+          nextAvgBuy = Number((remBuyTotal / remBuyQty).toFixed(2));
+        } else {
+          const prevBuyBaseline = Math.max(0, col.initialCount * col.avgBuyPrice);
+          const nextBuyBaseline = Math.max(0, prevBuyBaseline - amount);
+          nextAvgBuy = Number((nextBuyBaseline / nextInitial).toFixed(2));
+        }
+      }
+
+      const nextMetrics = getColonyCostMetrics(
+        {
+          ...col,
+          initialCount: nextInitial,
+          currentCount: nextCurrent,
+          avgBuyPrice: nextAvgBuy,
+        },
+        remainingTxs
+      );
+
+      await updateColony(col.id, {
+        name: col.name,
+        genus: col.genus,
+        initialCount: nextInitial,
+        currentCount: nextCurrent,
+        avgBuyPrice: nextAvgBuy,
+        avgUnitCost: nextMetrics.effectiveUnitCost,
+        targetSellPrice: col.targetSellPrice,
+        notes: col.notes,
+      });
+    } else {
+      const nextCurrent = Math.max(0, Math.round(col.currentCount + qty));
+      const nextMetrics = getColonyCostMetrics(
+        { ...col, currentCount: nextCurrent },
+        remainingTxs
+      );
+      await quickUpdateColonyCount(col.id, nextCurrent, nextMetrics.effectiveUnitCost);
+    }
+    return;
+  }
+
+  // 3) Reverse linked consumable (sarf) stock & weighted-average unit cost
+  if (tx.txType === 'buy_consumable' || tx.txType === 'sale_consumable') {
+    const sarfItems = inventory.filter((i) => i.itemType === 'sarf');
+    const matched = matchSarfItem(tx.itemLabel, sarfItems);
+    if (!matched) return;
+
+    if (tx.txType === 'buy_consumable') {
+      const nextQty = Math.max(0, Number((matched.quantity - qty).toFixed(2)));
+      const prevTotal = Math.max(0, matched.quantity * matched.unitCost);
+      const nextTotal = Math.max(0, prevTotal - amount);
+      const nextUnitCost = nextQty > 0 ? Number((nextTotal / nextQty).toFixed(2)) : 0;
+
+      await updateInventoryItem(matched.id, {
+        category: matched.category,
+        name: matched.name,
+        quantity: nextQty,
+        unit: matched.unit,
+        minThreshold: matched.minThreshold,
+        unitCost: nextUnitCost,
+        purchaseDate: matched.purchaseDate,
+        lifespanMonths: matched.lifespanMonths,
+        condition: matched.condition,
+        notes: matched.notes,
+      });
+    } else {
+      const nextQty = Number((matched.quantity + qty).toFixed(2));
+      await adjustInventoryQuantity(matched.id, nextQty);
+    }
   }
 }
 

@@ -11,7 +11,7 @@ import {
   TX_TYPE_LABELS,
 } from '../types';
 import {
-  deleteTransaction,
+  deleteTransactionWithRollback,
   type TransactionInput,
   updateTransaction,
 } from '../services/hatcheryService';
@@ -609,7 +609,12 @@ export function FinanceView({
                             <button
                               type="button"
                               onClick={async () => {
-                                await deleteTransaction(tx.id);
+                                await deleteTransactionWithRollback(
+                                  tx,
+                                  colonies,
+                                  inventory,
+                                  transactions
+                                );
                                 setConfirmDeleteId(null);
                               }}
                               className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-white bg-rose-600 rounded-lg"
@@ -710,7 +715,12 @@ export function FinanceView({
                             <button
                               type="button"
                               onClick={async () => {
-                                await deleteTransaction(tx.id);
+                                await deleteTransactionWithRollback(
+                                  tx,
+                                  colonies,
+                                  inventory,
+                                  transactions
+                                );
                                 setConfirmDeleteId(null);
                               }}
                               className="px-2 py-1 text-xs font-medium text-white bg-rose-600 rounded"

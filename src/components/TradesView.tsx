@@ -1,10 +1,12 @@
 import { useMemo, useState } from 'react';
 import {
   type Colony,
+  formatUnitShort,
   type InventoryItem,
   SHIPPING_METHOD_LABELS,
   type Transaction,
 } from '../types';
+import { deleteTransactionWithRollback } from '../services/hatcheryService';
 import {
   buildProductTradeSummaries,
   downloadCsv,
@@ -27,6 +29,7 @@ import {
   Download,
   FileSpreadsheet,
   Search,
+  Trash2,
   User,
   X,
 } from 'lucide-react';
@@ -191,6 +194,18 @@ export function TradesView({
   const [expandedBoughtIds, setExpandedBoughtIds] = useState<Record<string, boolean>>({});
   const [expandedSoldIds, setExpandedSoldIds] = useState<Record<string, boolean>>({});
   const [cardDirectionFilter, setCardDirectionFilter] = useState<Record<string, DirectionFilter>>({});
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  const handleDeleteTransaction = async (tx: Transaction) => {
+    setDeletingId(tx.id);
+    try {
+      await deleteTransactionWithRollback(tx, colonies, inventory, transactions);
+      setConfirmDeleteId(null);
+    } finally {
+      setDeletingId(null);
+    }
+  };
 
   const productSummaries = useMemo(
     () => buildProductTradeSummaries(colonies, inventory, transactions),
@@ -1034,6 +1049,11 @@ export function TradesView({
                     onDirectionFilterChange={(next) =>
                       setCardDirectionFilter((prev) => ({ ...prev, [product.id]: next }))
                     }
+                    confirmDeleteId={confirmDeleteId}
+                    deletingId={deletingId}
+                    onRequestDelete={setConfirmDeleteId}
+                    onCancelDelete={() => setConfirmDeleteId(null)}
+                    onConfirmDelete={handleDeleteTransaction}
                   />
                 ))
               )}
@@ -1111,31 +1131,45 @@ export function TradesView({
                             </div>
                           </div>
 
-                          {(() => {
-                            const partyLabel = isSale ? getSoldTo(tx) : getBoughtFrom(tx);
-                            if (!tx.shippingMethod && !partyLabel && !tx.notes) return null;
-                            return (
-                              <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                                {tx.shippingMethod && (
-                                  <span className="text-teal-700 font-medium">
-                                    {SHIPPING_METHOD_LABELS[tx.shippingMethod]}
-                                    {formatShippingAmountsTag(tx)}
-                                  </span>
-                                )}
-                                {tx.shippingMethod && (partyLabel || tx.notes) && (
-                                  <span className="text-slate-300">·</span>
-                                )}
-                                {partyLabel && (
-                                  <span className="inline-flex items-center gap-1 text-teal-700 font-medium">
-                                    <User className="w-3 h-3 shrink-0" />
-                                    {isSale ? `Kime: ${partyLabel}` : `Kimden: ${partyLabel}`}
-                                  </span>
-                                )}
-                                {partyLabel && tx.notes && <span className="text-slate-300">·</span>}
-                                {tx.notes && <span className="truncate">{tx.notes}</span>}
-                              </div>
-                            );
-                          })()}
+                          <div className="flex items-center justify-between gap-2 pt-0.5">
+                            <div className="text-xs text-slate-500 flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">
+                              {(() => {
+                                const partyLabel = isSale ? getSoldTo(tx) : getBoughtFrom(tx);
+                                if (!tx.shippingMethod && !partyLabel && !tx.notes) return null;
+                                return (
+                                  <>
+                                    {tx.shippingMethod && (
+                                      <span className="text-teal-700 font-medium">
+                                        {SHIPPING_METHOD_LABELS[tx.shippingMethod]}
+                                        {formatShippingAmountsTag(tx)}
+                                      </span>
+                                    )}
+                                    {tx.shippingMethod && (partyLabel || tx.notes) && (
+                                      <span className="text-slate-300">·</span>
+                                    )}
+                                    {partyLabel && (
+                                      <span className="inline-flex items-center gap-1 text-teal-700 font-medium">
+                                        <User className="w-3 h-3 shrink-0" />
+                                        {isSale ? `Kime: ${partyLabel}` : `Kimden: ${partyLabel}`}
+                                      </span>
+                                    )}
+                                    {partyLabel && tx.notes && (
+                                      <span className="text-slate-300">·</span>
+                                    )}
+                                    {tx.notes && <span className="truncate">{tx.notes}</span>}
+                                  </>
+                                );
+                              })()}
+                            </div>
+                            <InlineTxDeleteControl
+                              tx={tx}
+                              isConfirming={confirmDeleteId === tx.id}
+                              isDeleting={deletingId === tx.id}
+                              onRequestDelete={setConfirmDeleteId}
+                              onCancelDelete={() => setConfirmDeleteId(null)}
+                              onConfirmDelete={handleDeleteTransaction}
+                            />
+                          </div>
                         </div>
                       );
                     })}
@@ -1151,7 +1185,8 @@ export function TradesView({
                           <th className="py-2.5 px-3">Ürün &amp; Kategori</th>
                           <th className="py-2.5 px-3">Gönderim · Kimden / Kime</th>
                           <th className="py-2.5 px-3 text-right">Miktar × Birim</th>
-                          <th className="py-2.5 pl-3 pr-5 text-right">Toplam</th>
+                          <th className="py-2.5 px-3 text-right">Toplam</th>
+                          <th className="py-2.5 pl-2 pr-5 text-right">İşlem</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100 text-sm">
@@ -1212,12 +1247,22 @@ export function TradesView({
                                   : '—'}
                               </td>
                               <td
-                                className={`py-3 pl-3 pr-5 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
+                                className={`py-3 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
                                   isSale ? 'text-emerald-700' : 'text-slate-900'
                                 }`}
                               >
                                 {isSale ? '+' : '−'}
                                 {formatTRY(tx.totalAmount)}
+                              </td>
+                              <td className="py-3 pl-2 pr-5 text-right whitespace-nowrap">
+                                <InlineTxDeleteControl
+                                  tx={tx}
+                                  isConfirming={confirmDeleteId === tx.id}
+                                  isDeleting={deletingId === tx.id}
+                                  onRequestDelete={setConfirmDeleteId}
+                                  onCancelDelete={() => setConfirmDeleteId(null)}
+                                  onConfirmDelete={handleDeleteTransaction}
+                                />
                               </td>
                             </tr>
                           );
@@ -1259,6 +1304,11 @@ export function TradesView({
                     totalScopeAmount={filteredBoughtFromTotal}
                     expanded={Boolean(expandedBoughtIds[party.id])}
                     onToggle={() => toggleBoughtExpanded(party.id)}
+                    confirmDeleteId={confirmDeleteId}
+                    deletingId={deletingId}
+                    onRequestDelete={setConfirmDeleteId}
+                    onCancelDelete={() => setConfirmDeleteId(null)}
+                    onConfirmDelete={handleDeleteTransaction}
                   />
                 ))
               )}
@@ -1294,6 +1344,11 @@ export function TradesView({
                     totalScopeAmount={filteredSoldToTotal}
                     expanded={Boolean(expandedSoldIds[party.id])}
                     onToggle={() => toggleSoldExpanded(party.id)}
+                    confirmDeleteId={confirmDeleteId}
+                    deletingId={deletingId}
+                    onRequestDelete={setConfirmDeleteId}
+                    onCancelDelete={() => setConfirmDeleteId(null)}
+                    onConfirmDelete={handleDeleteTransaction}
                   />
                 ))
               )}
@@ -1305,12 +1360,70 @@ export function TradesView({
   );
 }
 
+interface InlineTxDeleteControlProps {
+  tx: Transaction;
+  isConfirming: boolean;
+  isDeleting: boolean;
+  onRequestDelete: (txId: string) => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: (tx: Transaction) => void;
+}
+
+function InlineTxDeleteControl({
+  tx,
+  isConfirming,
+  isDeleting,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
+}: InlineTxDeleteControlProps) {
+  if (isConfirming) {
+    return (
+      <div className="inline-flex items-center gap-1 shrink-0">
+        <button
+          type="button"
+          disabled={isDeleting}
+          onClick={() => onConfirmDelete(tx)}
+          className="min-h-[30px] sm:min-h-0 px-2.5 py-1 text-xs font-semibold text-white bg-rose-600 hover:bg-rose-700 disabled:opacity-60 rounded-md transition-colors"
+        >
+          {isDeleting ? 'Siliniyor...' : 'Sil'}
+        </button>
+        <button
+          type="button"
+          disabled={isDeleting}
+          onClick={onCancelDelete}
+          className="min-h-[30px] sm:min-h-0 px-2 py-1 text-xs font-medium text-slate-600 hover:text-slate-900 rounded-md"
+        >
+          İptal
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => onRequestDelete(tx.id)}
+      aria-label="İşlemi sil"
+      title="İşlemi sil ve stoğu geri al"
+      className="min-w-[32px] min-h-[32px] sm:min-w-0 sm:min-h-0 p-1.5 inline-flex items-center justify-center text-slate-400 hover:text-rose-700 hover:bg-rose-50 active:bg-rose-50 rounded-md transition-colors shrink-0"
+    >
+      <Trash2 className="w-3.5 h-3.5" />
+    </button>
+  );
+}
+
 interface ProductTradeCardProps {
   product: ProductTradeSummary;
   expanded: boolean;
   onToggle: () => void;
   directionFilter: DirectionFilter;
   onDirectionFilterChange: (next: DirectionFilter) => void;
+  confirmDeleteId: string | null;
+  deletingId: string | null;
+  onRequestDelete: (txId: string) => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: (tx: Transaction) => void;
 }
 
 function ProductTradeCard({
@@ -1319,7 +1432,14 @@ function ProductTradeCard({
   onToggle,
   directionFilter,
   onDirectionFilterChange,
+  confirmDeleteId,
+  deletingId,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
 }: ProductTradeCardProps) {
+  const displayUnit =
+    product.category === 'sarf' ? formatUnitShort(product.unit) || product.unit : product.unit;
   const hasBothDirections = product.buyCount > 0 && product.saleCount > 0;
   const visibleTxs = useMemo(() => {
     if (directionFilter === 'all') return product.transactions;
@@ -1356,7 +1476,7 @@ function ProductTradeCard({
                 <>
                   <span className="text-slate-300">·</span>
                   <span className="font-mono tabular-nums text-slate-600">
-                    Stok: {formatQty(product.currentStock)} {product.unit}
+                    Stok: {formatQty(product.currentStock)} {displayUnit}
                   </span>
                 </>
               )}
@@ -1406,7 +1526,7 @@ function ProductTradeCard({
             </div>
             <div className="font-mono tabular-nums text-[11px] text-slate-500 truncate mt-0.5">
               {product.buyQty > 0
-                ? `${formatQty(product.buyQty)} ${product.unit} · ${formatUnitPrice(product.avgBuyPrice)}`
+                ? `${formatQty(product.buyQty)} ${displayUnit} · ${formatUnitPrice(product.avgBuyPrice)}`
                 : 'Alış kaydı yok'}
             </div>
           </div>
@@ -1426,7 +1546,7 @@ function ProductTradeCard({
             </div>
             <div className="font-mono tabular-nums text-[11px] text-slate-500 truncate mt-0.5">
               {product.saleQty > 0
-                ? `${formatQty(product.saleQty)} ${product.unit} · ${formatUnitPrice(product.avgSellPrice)}`
+                ? `${formatQty(product.saleQty)} ${displayUnit} · ${formatUnitPrice(product.avgSellPrice)}`
                 : 'Henüz satış yok'}
             </div>
           </div>
@@ -1447,9 +1567,9 @@ function ProductTradeCard({
             </div>
             <div className="font-mono tabular-nums text-[11px] text-slate-500 truncate mt-0.5">
               {product.unitCostMetrics.status === 'profit'
-                ? `Maliyet çıktı · / ${product.unit}`
+                ? `Maliyet çıktı · / ${displayUnit}`
                 : product.unitCostMetrics.status === 'cost'
-                  ? `Kalan / ${product.unit}`
+                  ? `Kalan / ${displayUnit}`
                   : 'Stok 0 veya dengede'}
             </div>
           </div>
@@ -1566,13 +1686,23 @@ function ProductTradeCard({
                       })()}
                     </div>
 
-                    <div
-                      className={`font-mono tabular-nums text-sm font-semibold shrink-0 ${
-                        isSale ? 'text-emerald-700' : 'text-slate-900'
-                      }`}
-                    >
-                      {isSale ? '+' : '−'}
-                      {formatTRY(tx.totalAmount)}
+                    <div className="flex items-center gap-2 shrink-0">
+                      <div
+                        className={`font-mono tabular-nums text-sm font-semibold ${
+                          isSale ? 'text-emerald-700' : 'text-slate-900'
+                        }`}
+                      >
+                        {isSale ? '+' : '−'}
+                        {formatTRY(tx.totalAmount)}
+                      </div>
+                      <InlineTxDeleteControl
+                        tx={tx}
+                        isConfirming={confirmDeleteId === tx.id}
+                        isDeleting={deletingId === tx.id}
+                        onRequestDelete={onRequestDelete}
+                        onCancelDelete={onCancelDelete}
+                        onConfirmDelete={onConfirmDelete}
+                      />
                     </div>
                   </div>
                 );
@@ -1586,7 +1716,7 @@ function ProductTradeCard({
 
           {product.hasEstimatedBaseline && (
             <div className="px-4 sm:px-5 py-2.5 text-[11px] text-slate-500 border-t border-slate-100 bg-slate-50/80">
-              Başlangıç envanter maliyeti dahil: {formatQty(product.buyQty)} {product.unit} ×{' '}
+              Başlangıç envanter maliyeti dahil: {formatQty(product.buyQty)} {displayUnit} ×{' '}
               {formatUnitPrice(product.avgBuyPrice)} = {formatTRY(product.buyTotal)}
             </div>
           )}
@@ -1602,6 +1732,11 @@ interface PartyTradeCardProps {
   totalScopeAmount: number;
   expanded: boolean;
   onToggle: () => void;
+  confirmDeleteId: string | null;
+  deletingId: string | null;
+  onRequestDelete: (txId: string) => void;
+  onCancelDelete: () => void;
+  onConfirmDelete: (tx: Transaction) => void;
 }
 
 function PartyTradeCard({
@@ -1610,6 +1745,11 @@ function PartyTradeCard({
   totalScopeAmount,
   expanded,
   onToggle,
+  confirmDeleteId,
+  deletingId,
+  onRequestDelete,
+  onCancelDelete,
+  onConfirmDelete,
 }: PartyTradeCardProps) {
   const isSale = variant === 'sale';
   const sharePct =
@@ -1748,13 +1888,23 @@ function PartyTradeCard({
                       </div>
                     )}
                   </div>
-                  <div
-                    className={`font-mono tabular-nums text-sm font-semibold shrink-0 ${
-                      isSale ? 'text-emerald-700' : 'text-slate-900'
-                    }`}
-                  >
-                    {isSale ? '+' : '−'}
-                    {formatTRY(tx.totalAmount)}
+                  <div className="flex items-center gap-2 shrink-0">
+                    <div
+                      className={`font-mono tabular-nums text-sm font-semibold ${
+                        isSale ? 'text-emerald-700' : 'text-slate-900'
+                      }`}
+                    >
+                      {isSale ? '+' : '−'}
+                      {formatTRY(tx.totalAmount)}
+                    </div>
+                    <InlineTxDeleteControl
+                      tx={tx}
+                      isConfirming={confirmDeleteId === tx.id}
+                      isDeleting={deletingId === tx.id}
+                      onRequestDelete={onRequestDelete}
+                      onCancelDelete={onCancelDelete}
+                      onConfirmDelete={onConfirmDelete}
+                    />
                   </div>
                 </div>
               );

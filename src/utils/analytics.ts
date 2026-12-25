@@ -652,7 +652,7 @@ function normalizeMatchText(text: string): string {
     .trim();
 }
 
-function matchSarfItem(txLabel: string, sarfItems: InventoryItem[]): InventoryItem | null {
+export function matchSarfItem(txLabel: string, sarfItems: InventoryItem[]): InventoryItem | null {
   const txLower = txLabel.trim().toLocaleLowerCase('tr-TR');
   const txBase = normalizeMatchText(txLabel);
   if (!txBase) return null;
