@@ -546,7 +546,7 @@ export default function App() {
     <div className="min-h-screen bg-slate-50 flex">
       {/* Desktop Sidebar (240px) */}
       <aside className="hidden lg:flex lg:flex-col lg:w-60 lg:fixed lg:inset-y-0 bg-white border-r border-slate-200 z-30">
-        <div className="h-14 px-5 flex items-center gap-2.5 border-b border-slate-200">
+        <div className="h-14 px-5 flex items-center gap-2.5 border-b border-slate-200 shrink-0">
           <img
             src="/pwa-192x192.png"
             alt="KaridesHane"
@@ -557,6 +557,7 @@ export default function App() {
           </span>
         </div>
 
+        <div className="flex-1 overflow-y-auto flex flex-col">
         <nav className="flex-1 p-3 space-y-1">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
@@ -649,6 +650,7 @@ export default function App() {
             <span>Çıkış Yap</span>
           </button>
         </div>
+        </div>
       </aside>
 
       {/* Mobile Account Drawer */}
@@ -658,8 +660,8 @@ export default function App() {
             className="fixed inset-0 bg-slate-900/40 backdrop-blur-[1px]"
             onClick={() => setMobileMenuOpen(false)}
           />
-          <div className="relative w-72 max-w-[82vw] bg-white h-full flex flex-col border-r border-slate-200 z-10 pb-safe">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200">
+          <div className="relative w-72 max-w-[82vw] bg-white h-full flex flex-col border-r border-slate-200 z-10 pb-safe pl-safe">
+            <div className="h-14 max-lg:landscape:h-12 px-4 flex items-center justify-between border-b border-slate-200 shrink-0">
               <div className="flex items-center gap-2.5">
                 <img
                   src="/pwa-192x192.png"
@@ -677,6 +679,7 @@ export default function App() {
                 <X className="w-5 h-5" />
               </button>
             </div>
+            <div className="flex-1 overflow-y-auto flex flex-col">
             <nav className="flex-1 p-3 space-y-1">
               {NAV_ITEMS.map((item) => {
                 const Icon = item.icon;
@@ -762,6 +765,7 @@ export default function App() {
                 <span>Çıkış Yap</span>
               </button>
             </div>
+            </div>
           </div>
         </div>
       )}
@@ -769,7 +773,8 @@ export default function App() {
       {/* Main Content Area */}
       <div className="flex-1 lg:pl-60 flex flex-col min-w-0">
         {/* Clean 1-Row Sticky Top Bar */}
-        <header className="sticky top-0 z-20 h-14 bg-white/95 backdrop-blur-md border-b border-slate-200 px-3 sm:px-6 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
+        <header className="sticky top-0 z-20 h-14 max-lg:landscape:h-11 bg-white/95 backdrop-blur-md border-b border-slate-200 px-safe">
+          <div className="h-full px-3 sm:px-5 lg:px-8 flex items-center justify-between gap-2 sm:gap-4">
           <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
             <button
               type="button"
@@ -838,10 +843,12 @@ export default function App() {
               </button>
             ) : null}
           </div>
+          </div>
         </header>
 
         {/* Viewport Content (Extra bottom padding on mobile for fixed thumb tab bar) */}
-        <main className="flex-1 p-3.5 sm:p-6 lg:p-8 pb-24 lg:pb-8 max-w-[1360px] w-full mx-auto">
+        <main className="flex-1 w-full px-safe">
+          <div className="p-3.5 sm:p-5 max-lg:landscape:py-3 lg:p-8 pb-24 max-lg:landscape:pb-16 lg:pb-8 max-w-[1440px] w-full mx-auto">
           <PWAInstallButton variant="banner" />
           {seedNotice && (
             <div className="mb-4 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-3 sm:px-4 flex items-center justify-between gap-3">
@@ -980,15 +987,16 @@ export default function App() {
               )}
             </>
           )}
+          </div>
         </main>
       </div>
 
-      {/* Fixed Mobile Bottom Navigation Bar (Thumb Reach Zone) */}
+      {/* Fixed Mobile Bottom Navigation Bar (Compact single-row in landscape for wider & taller view) */}
       <nav
         aria-label="Ana menü"
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 pb-safe px-safe"
       >
-        <div className="grid grid-cols-5 h-15">
+        <div className="grid grid-cols-5 h-15 max-lg:landscape:h-11">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const active = section === item.id;
@@ -998,12 +1006,12 @@ export default function App() {
                 type="button"
                 onClick={() => handleSelectNav(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`relative flex flex-col items-center justify-center gap-0.5 min-h-[48px] transition-colors active:bg-slate-50 ${
+                className={`relative flex flex-col max-lg:landscape:flex-row items-center justify-center gap-0.5 max-lg:landscape:gap-1.5 min-h-[44px] transition-colors active:bg-slate-50 ${
                   active ? 'text-teal-700' : 'text-slate-500'
                 }`}
               >
                 <span className="relative">
-                  <Icon className="w-5 h-5" strokeWidth={active ? 2.25 : 1.75} />
+                  <Icon className="w-5 h-5 max-lg:landscape:w-4 max-lg:landscape:h-4" strokeWidth={active ? 2.25 : 1.75} />
                   {item.id === 'inventory' && lowStockCount > 0 && (
                     <span className="absolute -top-1.5 -right-2.5 min-w-[15px] h-[15px] px-1 rounded-full bg-amber-600 text-white text-[9px] font-mono font-bold flex items-center justify-center">
                       {lowStockCount}
@@ -1011,7 +1019,7 @@ export default function App() {
                   )}
                 </span>
                 <span
-                  className={`text-[10px] leading-tight whitespace-nowrap ${
+                  className={`text-[10px] max-lg:landscape:text-xs leading-tight whitespace-nowrap ${
                     active ? 'font-semibold text-teal-800' : 'font-medium text-slate-500'
                   }`}
                 >

@@ -123,7 +123,7 @@ export function OverviewView({
   return (
     <div className="space-y-6">
       {/* Row 1: 4 Collapsible KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4 items-start">
         <CollapsibleKpiCard
           label="Mevcut Canlı Stoğu"
           value={`${formatNumber(totalShrimp)} adet`}
@@ -282,9 +282,9 @@ export function OverviewView({
       </div>
 
       {/* Row 2: Monthly 1st-to-1st Chart + Dynamic Group Summary */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-start">
         <CollapsibleCard
-          className="lg:col-span-7"
+          className="md:col-span-7"
           title="Aylık Gelir, Gider ve Kâr"
           subtitle="Aylık gelir-gider ve dönem kârı"
           summary={
@@ -343,7 +343,7 @@ export function OverviewView({
         </CollapsibleCard>
 
         <CollapsibleCard
-          className="lg:col-span-5"
+          className="md:col-span-5"
           title="Canlı Grupları Özeti"
           subtitle="Tanımlı tüm canlı gruplarının stok ve satış özeti"
           summary={`${groupSummaries.length} grup`}
@@ -405,9 +405,9 @@ export function OverviewView({
       </div>
 
       {/* Row 3: Unified Inventory Summary + Recent Transactions */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-start">
         <CollapsibleCard
-          className="lg:col-span-5"
+          className="md:col-span-5"
           title="Envanter & Kritik Stok Özeti"
           summary={formatTRY(
             pnl.estimatedLivestockValue + pnl.consumablesStockValue + pnl.equipmentTotalValue
@@ -475,7 +475,7 @@ export function OverviewView({
         </CollapsibleCard>
 
         <CollapsibleCard
-          className="lg:col-span-7"
+          className="md:col-span-7"
           title="Son Finansal Hareketler"
           summary={`${recentTxs.length} kayıt`}
           headerRight={
@@ -492,8 +492,8 @@ export function OverviewView({
             <p className="py-4 text-xs text-slate-500">Henüz alış veya satış işlemi kaydedilmedi.</p>
           ) : (
             <>
-              {/* Mobile Compact List */}
-              <div className="md:hidden divide-y divide-slate-100">
+              {/* Mobile Portrait Compact List */}
+              <div className="sm:hidden divide-y divide-slate-100">
                 {recentTxs.map((tx) => (
                   <div key={tx.id} className="py-3 first:pt-0 last:pb-0 flex items-start justify-between gap-3">
                     <div className="min-w-0">
@@ -550,8 +550,8 @@ export function OverviewView({
                 ))}
               </div>
 
-              {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
+              {/* Wide Table (Landscape Mobile + Tablet + Desktop) */}
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-xs text-slate-500 font-medium">

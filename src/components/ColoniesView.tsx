@@ -346,7 +346,7 @@ export function ColoniesView({
         ) : (
           <>
             {/* Mobile Touch Cards */}
-            <div className="md:hidden divide-y divide-slate-100">
+            <div className="sm:hidden divide-y divide-slate-100">
               {filtered.map((col) => {
                 const costMetrics =
                   metricsByColonyId.get(col.id) ?? getColonyCostMetrics(col, transactions);
@@ -465,7 +465,7 @@ export function ColoniesView({
             </div>
 
             {/* Desktop Table */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden sm:block overflow-x-auto">
               <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">

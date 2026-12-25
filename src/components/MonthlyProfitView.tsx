@@ -88,7 +88,7 @@ export function MonthlyProfitView({ transactions }: MonthlyProfitViewProps) {
   return (
     <div className="space-y-6">
       {/* Row 1: 4 Collapsible KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4 items-start">
         <CollapsibleKpiCard
           label="Aylık Kâr"
           value={formatTRY(currentPeriod?.operatingProfit ?? 0)}
@@ -227,7 +227,7 @@ export function MonthlyProfitView({ transactions }: MonthlyProfitViewProps) {
         }
       >
         {/* Mobile Period Cards */}
-        <div className="md:hidden divide-y divide-slate-100">
+        <div className="sm:hidden divide-y divide-slate-100">
           {periods.map((p) => (
             <div key={p.monthKey} className="p-4 space-y-2.5">
               <div className="flex items-start justify-between gap-2">
@@ -285,7 +285,7 @@ export function MonthlyProfitView({ transactions }: MonthlyProfitViewProps) {
         </div>
 
         {/* Desktop Table */}
-        <div className="hidden md:block overflow-x-auto">
+        <div className="hidden sm:block overflow-x-auto">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">

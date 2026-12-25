@@ -1062,7 +1062,7 @@ export function TradesView({
               ) : (
                 <>
                   {/* Mobile Touch List */}
-                  <div className="md:hidden divide-y divide-slate-100">
+                  <div className="sm:hidden divide-y divide-slate-100">
                     {filteredTransactions.map((tx) => {
                       const isSale = tx.direction === 'income';
                       const unitPrice = getTxUnitPrice(tx);
@@ -1142,7 +1142,7 @@ export function TradesView({
                   </div>
 
                   {/* Desktop Clean Table */}
-                  <div className="hidden md:block overflow-x-auto">
+                  <div className="hidden sm:block overflow-x-auto">
                     <table className="w-full text-left border-collapse">
                       <thead>
                         <tr className="border-b border-slate-100 text-[11px] font-semibold uppercase tracking-wide text-slate-500 bg-slate-50/60">

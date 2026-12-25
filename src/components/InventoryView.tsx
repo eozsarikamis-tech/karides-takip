@@ -264,7 +264,7 @@ export function InventoryView({
   return (
     <div className="space-y-5">
       {/* Unified 3-Part Inventory + Grand Total Summary Row (Collapsible) */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 items-start">
+      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4 items-start">
         <CollapsibleKpiCard
           label="Canlı Envanter Değeri"
           value={formatTRY(liveTotalValue)}
@@ -393,7 +393,7 @@ export function InventoryView({
           ) : (
             <>
               {/* Mobile Live Stock Cards */}
-              <div className="md:hidden divide-y divide-slate-100">
+              <div className="sm:hidden divide-y divide-slate-100">
                 {visibleColonies.map((col) => {
                   const costMetrics =
                     metricsByColonyId.get(col.id) ?? getColonyCostMetrics(col, transactions);
@@ -458,7 +458,7 @@ export function InventoryView({
               </div>
 
               {/* Desktop Live Stock Table */}
-              <div className="hidden md:block overflow-x-auto">
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
@@ -564,7 +564,7 @@ export function InventoryView({
           ) : (
             <>
               {/* Mobile Sarf / Demirbaş Cards */}
-              <div className="md:hidden divide-y divide-slate-100">
+              <div className="sm:hidden divide-y divide-slate-100">
                 {visibleItems.map((item) => {
                   const isLow = item.itemType === 'sarf' && item.quantity <= item.minThreshold;
                   const costMetrics =
@@ -698,7 +698,7 @@ export function InventoryView({
               </div>
 
               {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">

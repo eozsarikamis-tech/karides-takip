@@ -274,7 +274,7 @@ export function FinanceView({
       ) : (
         <>
           {/* Row 1: Compact P&L Statement + Price Margin Table (Collapsible) */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 sm:gap-6 items-start">
         {/* P&L Statement */}
         <CollapsibleCard
           title="Kâr - Zarar Tablosu (P&L)"
@@ -285,7 +285,7 @@ export function FinanceView({
               {formatTRY(pnl.operatingProfit)}
             </span>
           }
-          className="lg:col-span-5"
+          className="md:col-span-5"
         >
           <div className="divide-y divide-slate-100 text-sm">
             <div className="py-2 flex items-center justify-between text-xs text-slate-700">
@@ -371,7 +371,7 @@ export function FinanceView({
           title="Tür Bazlı Alış & Satış Fiyat Analizi"
           subtitle="Gerçekleşen işlem ortalamaları ve birim başına kâr marjları"
           summary={`${priceStats.length} tür`}
-          className="lg:col-span-7"
+          className="md:col-span-7"
         >
           {priceStats.length === 0 ? (
             <div className="flex items-center justify-center text-xs text-slate-400 py-8">
@@ -379,8 +379,8 @@ export function FinanceView({
             </div>
           ) : (
             <>
-              {/* Mobile Species Price Cards */}
-              <div className="md:hidden divide-y divide-slate-100">
+              {/* Mobile Portrait Species Price Cards */}
+              <div className="sm:hidden divide-y divide-slate-100">
                 {priceStats.map((row) => (
                   <div key={row.colonyId} className="py-3 first:pt-0 last:pb-0 space-y-2">
                     <div className="flex items-baseline justify-between gap-2">
@@ -428,8 +428,8 @@ export function FinanceView({
                 ))}
               </div>
 
-              {/* Desktop Table */}
-              <div className="hidden md:block overflow-x-auto">
+              {/* Wide Table */}
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                   <thead>
                     <tr className="border-b border-slate-200 text-xs text-slate-500">
@@ -549,8 +549,8 @@ export function FinanceView({
             </div>
           ) : (
             <>
-              {/* Mobile Ledger Cards */}
-              <div className="md:hidden divide-y divide-slate-100">
+              {/* Mobile Portrait Ledger Cards */}
+              <div className="sm:hidden divide-y divide-slate-100">
                 {filteredTxs.map((tx) => (
                   <div key={tx.id} className="p-4 space-y-2">
                     <div className="flex items-start justify-between gap-2">
@@ -650,8 +650,8 @@ export function FinanceView({
                 ))}
               </div>
 
-              {/* Desktop Ledger Table */}
-              <div className="hidden md:block overflow-x-auto">
+              {/* Wide Ledger Table */}
+              <div className="hidden sm:block overflow-x-auto">
                 <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="border-b border-slate-200 bg-slate-50/70 text-xs text-slate-500">
