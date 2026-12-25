@@ -160,6 +160,7 @@ export const SARF_UNIT_OPTIONS = [
   { value: 'Lt', label: 'Litre', short: 'Lt' },
   { value: 'Ad', label: 'Adet', short: 'Ad' },
   { value: 'Kg', label: 'Kilogram', short: 'Kg' },
+  { value: 'Mt', label: 'Metre', short: 'Mt' },
 ] as const;
 
 export type SarfUnit = (typeof SARF_UNIT_OPTIONS)[number]['value'];
@@ -172,6 +173,7 @@ export function formatUnitShort(unit: string): string {
   if (lower === 'l' || lower === 'lt' || lower === 'litre') return 'Lt';
   if (lower === 'ad' || lower === 'adt' || lower === 'adet') return 'Ad';
   if (lower === 'kg' || lower === 'kilogram') return 'Kg';
+  if (lower === 'm' || lower === 'mt' || lower === 'metre') return 'Mt';
   if (lower === 'ml') return 'Ml';
   return trimmed.charAt(0).toLocaleUpperCase('tr-TR') + trimmed.slice(1);
 }

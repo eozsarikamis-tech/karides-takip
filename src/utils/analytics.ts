@@ -636,7 +636,7 @@ export interface ProductTradeSummary {
 function stripQuantitySuffix(label: string): string {
   return label
     .replace(
-      /\s*\(\s*\d+(?:[.,]\d+)?\s*(?:gram|gr|g|kilogram|kg|ml|litre|lt|l|adet|adt|ad|paket|kutu)\s*\)\s*$/i,
+      /\s*\(\s*\d+(?:[.,]\d+)?\s*(?:gram|gr|g|kilogram|kg|ml|litre|lt|l|metre|mt|m|adet|adt|ad|paket|kutu)\s*\)\s*$/i,
       ''
     )
     .replace(/\s*\(damızlık\)\s*$/i, '')
