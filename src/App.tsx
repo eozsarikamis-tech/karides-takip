@@ -4,11 +4,9 @@ import { limit, onSnapshot, query } from 'firebase/firestore';
 import {
   auth,
   connectGoogleDriveAccount,
-  getDriveTokenAgeMs,
   handleFirestoreError,
   isDriveAuthorizedEmail,
   isEmailAuthorized,
-  isPopupBlockedError,
   OperationType,
   signOutHatchery,
   subscribeDriveAccessToken,
@@ -135,15 +133,11 @@ export default function App() {
   });
   const [dismissedSyncHash, setDismissedSyncHash] = useState<string | null>(null);
 
-  const [driveAutoConnecting, setDriveAutoConnecting] = useState(false);
-  const [driveAutoConnectBlocked, setDriveAutoConnectBlocked] = useState(false);
-  const [driveNeedsGestureReconnect, setDriveNeedsGestureReconnect] = useState(false);
+  const [driveConnecting, setDriveConnecting] = useState(false);
   const [driveConnectBannerDismissed, setDriveConnectBannerDismissed] = useState(false);
   const [autoSyncDismissedForSession, setAutoSyncDismissedForSession] = useState(false);
   const [autoSyncRunning, setAutoSyncRunning] = useState(false);
 
-  const autoConnectAttemptedRef = useRef(false);
-  const gestureReconnectAttemptedRef = useRef(false);
   const autoSyncInFlightRef = useRef(false);
   const lastAutoSyncFailedHashRef = useRef<string | null>(null);
 
@@ -165,12 +159,8 @@ export default function App() {
         setDriveModalOpen(false);
         setExcelModalOpen(false);
         setDismissedSyncHash(null);
-        setDriveAutoConnectBlocked(false);
-        setDriveNeedsGestureReconnect(false);
         setDriveConnectBannerDismissed(false);
         setAutoSyncDismissedForSession(false);
-        autoConnectAttemptedRef.current = false;
-        gestureReconnectAttemptedRef.current = false;
         lastAutoSyncFailedHashRef.current = null;
         void signOutHatchery();
         return;
@@ -184,8 +174,6 @@ export default function App() {
           setDriveSyncPrefs(loadDriveSyncPrefs(firebaseUser.uid));
         } else {
           setDriveModalOpen(false);
-          setDriveAutoConnectBlocked(false);
-          setDriveNeedsGestureReconnect(false);
           setDriveSyncPrefs({
             lastSyncedHash: null,
             lastSyncedAt: null,
@@ -203,12 +191,8 @@ export default function App() {
         setDriveModalOpen(false);
         setExcelModalOpen(false);
         setDismissedSyncHash(null);
-        setDriveAutoConnectBlocked(false);
-        setDriveNeedsGestureReconnect(false);
         setDriveConnectBannerDismissed(false);
         setAutoSyncDismissedForSession(false);
-        autoConnectAttemptedRef.current = false;
-        gestureReconnectAttemptedRef.current = false;
         lastAutoSyncFailedHashRef.current = null;
       }
     });
@@ -292,147 +276,9 @@ export default function App() {
     hasAnyRecords &&
     driveSyncPrefs.lastSyncedHash !== currentDataHash;
 
-  // Automatically connect to Google Drive on app entry for Drive-authorized user
-  useEffect(() => {
-    if (
-      !authReady ||
-      !user ||
-      !canUseGoogleDrive ||
-      !driveSyncPrefs.autoSyncEnabled ||
-      driveToken ||
-      autoConnectAttemptedRef.current
-    ) {
-      return;
-    }
-
-    const timer = window.setTimeout(() => {
-      if (autoConnectAttemptedRef.current) return;
-      autoConnectAttemptedRef.current = true;
-      setDriveAutoConnecting(true);
-      void connectGoogleDriveAccount({ autoAttempt: true })
-        .then((res) => {
-          if (res.accessToken) {
-            setDriveAutoConnectBlocked(false);
-            setDriveNeedsGestureReconnect(false);
-          } else {
-            setDriveAutoConnectBlocked(true);
-          }
-        })
-        .catch((err) => {
-          setDriveAutoConnectBlocked(true);
-          if (isPopupBlockedError(err)) {
-            setDriveNeedsGestureReconnect(true);
-          }
-        })
-        .finally(() => {
-          setDriveAutoConnecting(false);
-        });
-    }, 50);
-
-    return () => window.clearTimeout(timer);
-  }, [authReady, user, canUseGoogleDrive, driveSyncPrefs.autoSyncEnabled, driveToken]);
-
-  // If browser blocked the background launch popup, silently reconnect on the very first user tap
-  useEffect(() => {
-    if (
-      !canUseGoogleDrive ||
-      !user ||
-      driveToken ||
-      !driveSyncPrefs.autoSyncEnabled ||
-      !driveSyncPrefs.autoSyncConfirmed ||
-      !driveNeedsGestureReconnect ||
-      gestureReconnectAttemptedRef.current
-    ) {
-      return;
-    }
-
-    const handleFirstUserTap = (event: MouseEvent) => {
-      const target = event.target instanceof Element ? event.target : null;
-      if (target?.closest('[data-drive-dismiss="true"], [data-drive-connect="true"]')) {
-        return;
-      }
-      if (gestureReconnectAttemptedRef.current) return;
-      gestureReconnectAttemptedRef.current = true;
-      setDriveNeedsGestureReconnect(false);
-      setDriveAutoConnecting(true);
-
-      // Call synchronously inside click handler so browser recognizes user gesture
-      void connectGoogleDriveAccount({ autoAttempt: true })
-        .then((res) => {
-          if (res.accessToken) {
-            setDriveAutoConnectBlocked(false);
-          } else {
-            setDriveAutoConnectBlocked(true);
-          }
-        })
-        .catch(() => {
-          setDriveAutoConnectBlocked(true);
-        })
-        .finally(() => {
-          setDriveAutoConnecting(false);
-        });
-    };
-
-    window.addEventListener('click', handleFirstUserTap, { capture: true });
-    return () => window.removeEventListener('click', handleFirstUserTap, { capture: true });
-  }, [
-    canUseGoogleDrive,
-    user,
-    driveToken,
-    driveSyncPrefs.autoSyncEnabled,
-    driveSyncPrefs.autoSyncConfirmed,
-    driveNeedsGestureReconnect,
-  ]);
-
-  // Proactively refresh Drive access token when returning to the app after >48 minutes
-  useEffect(() => {
-    if (
-      !canUseGoogleDrive ||
-      !user ||
-      !driveSyncPrefs.autoSyncEnabled ||
-      !driveSyncPrefs.autoSyncConfirmed
-    ) {
-      return;
-    }
-
-    const TOKEN_REFRESH_THRESHOLD_MS = 48 * 60 * 1000;
-    const handleVisibilityChange = () => {
-      if (document.visibilityState !== 'visible') return;
-      if (driveToken && getDriveTokenAgeMs() < TOKEN_REFRESH_THRESHOLD_MS) return;
-
-      void connectGoogleDriveAccount({ autoAttempt: true })
-        .then((res) => {
-          if (res.accessToken) {
-            setDriveAutoConnectBlocked(false);
-            setDriveNeedsGestureReconnect(false);
-          }
-        })
-        .catch((err) => {
-          if (!driveToken) {
-            setDriveAutoConnectBlocked(true);
-            if (isPopupBlockedError(err)) {
-              gestureReconnectAttemptedRef.current = false;
-              setDriveNeedsGestureReconnect(true);
-            }
-          }
-        });
-    };
-
-    document.addEventListener('visibilitychange', handleVisibilityChange);
-    return () => document.removeEventListener('visibilitychange', handleVisibilityChange);
-  }, [
-    canUseGoogleDrive,
-    user,
-    driveToken,
-    driveSyncPrefs.autoSyncEnabled,
-    driveSyncPrefs.autoSyncConfirmed,
-  ]);
-
-  // Clear reconnect prompt once Drive token becomes active
+  // Clear reconnect banner once Drive token becomes active
   useEffect(() => {
     if (driveToken) {
-      setDriveAutoConnectBlocked(false);
-      setDriveNeedsGestureReconnect(false);
       setDriveConnectBannerDismissed(false);
     }
   }, [driveToken]);
@@ -492,7 +338,6 @@ export default function App() {
         })
         .catch((err) => {
           if (err instanceof DriveAuthError) {
-            setDriveAutoConnectBlocked(true);
             setDriveConnectBannerDismissed(false);
           } else {
             lastAutoSyncFailedHashRef.current = targetHash;
@@ -538,9 +383,9 @@ export default function App() {
   const showDriveReconnectBanner =
     canUseGoogleDrive &&
     Boolean(user) &&
+    !dataLoading &&
     !driveToken &&
     driveSyncPrefs.autoSyncEnabled &&
-    driveAutoConnectBlocked &&
     !driveConnectBannerDismissed;
 
   const showDriveUpdatePrompt =
@@ -555,18 +400,17 @@ export default function App() {
     (Boolean(driveToken) || Boolean(driveSyncPrefs.lastSyncedAt));
 
   const handleConnectDriveDirectly = async () => {
-    if (!canUseGoogleDrive || driveAutoConnecting) return;
-    setDriveAutoConnecting(true);
+    if (!canUseGoogleDrive || driveConnecting) return;
+    setDriveConnecting(true);
     try {
       const res = await connectGoogleDriveAccount();
       if (res.accessToken) {
-        setDriveAutoConnectBlocked(false);
         setAutoSyncDismissedForSession(false);
       }
     } catch {
-      setDriveAutoConnectBlocked(true);
+      // User dismissed or popup failed; banner remains available for retry
     } finally {
-      setDriveAutoConnecting(false);
+      setDriveConnecting(false);
     }
   };
 
@@ -933,14 +777,13 @@ export default function App() {
               <div className="flex items-start sm:items-center gap-2.5 min-w-0">
                 <HardDrive className="w-4 h-4 text-teal-700 mt-0.5 sm:mt-0 shrink-0" />
                 <p className="text-xs text-slate-700 leading-relaxed">
-                  Tarayıcı otomatik Google Drive penceresini engelledi — devam etmek için tek
-                  dokunuşla bağlanın, sonraki işlemleriniz otomatik eşitlenir.
+                  Otomatik Google Drive senkronizasyonunu bu oturumda etkinleştirmek için tek
+                  dokunuşla bağlanın.
                 </p>
               </div>
               <div className="flex items-center gap-2 shrink-0 self-end sm:self-auto">
                 <button
                   type="button"
-                  data-drive-dismiss="true"
                   onClick={() => setDriveConnectBannerDismissed(true)}
                   className="min-h-[36px] px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
                 >
@@ -948,12 +791,11 @@ export default function App() {
                 </button>
                 <button
                   type="button"
-                  data-drive-connect="true"
                   onClick={() => void handleConnectDriveDirectly()}
-                  disabled={driveAutoConnecting}
+                  disabled={driveConnecting}
                   className="min-h-[36px] px-3.5 py-1.5 text-xs font-semibold text-white bg-teal-700 hover:bg-teal-800 disabled:opacity-60 rounded-lg transition-colors whitespace-nowrap"
                 >
-                  {driveAutoConnecting ? 'Bağlanıyor...' : "Drive'a Bağlan"}
+                  {driveConnecting ? 'Bağlanıyor...' : "Drive'a Bağlan"}
                 </button>
               </div>
             </div>
